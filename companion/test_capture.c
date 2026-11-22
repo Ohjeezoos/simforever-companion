@@ -23,15 +23,19 @@ static const char sample[] =
     "}\r\n";
 static int attempts, fail_upload;
 static char posted_hash[65];
-static int fake_post(const char *url, const char *json, long *status) {
-    assert(strstr(url, "/v1/games/forever/probe"));
-    cJSON *root = cJSON_Parse(json); assert(root);
-    cJSON *record = cJSON_GetObjectItemCaseSensitive(root, "capture"); assert(cJSON_IsObject(record));
-    assert(cJSON_GetObjectItemCaseSensitive(record, "unknownFutureField"));
-    assert(!cJSON_HasObjectItem(root, "ratings") && !cJSON_HasObjectItem(root, "events"));
-    const char *hash = capture_text(cJSON_GetObjectItemCaseSensitive(root, "evidence"), "sha256");
-    assert(hash && strlen(hash) == 64); strcpy(posted_hash, hash);
-    cJSON_Delete(root); ++attempts; *status = fail_upload ? 503 : 201; return fail_upload ? -1 : 0;
+static size_t posted_bytes;
+/* What the collector posts: the header line naming the original file's hash,
+ * then the original bytes, compressed. */
+static int fake_post(const char *url, const char *body, size_t n, int record, long *status) {
+    assert(strstr(url, "/v1/games/forever/probe") && record);
+    mz_ulong plain_n = 64u * 1024u * 1024u; unsigned char *plain = malloc(plain_n); assert(plain);
+    assert(mz_uncompress(plain, &plain_n, (const unsigned char *)body, (mz_ulong)n) == MZ_OK);
+    unsigned char *nl = memchr(plain, '\n', plain_n); assert(nl);
+    cJSON *head = cJSON_ParseWithLengthOpts((const char *)plain, (size_t)(nl - plain), NULL, 0); assert(head);
+    const char *hash = capture_text(head, "sha256"); assert(hash && strlen(hash) == 64); strcpy(posted_hash, hash);
+    size_t raw_n = 0; char *raw = capture_record_open((const unsigned char *)body, n, hash, &raw_n); assert(raw);
+    posted_bytes = raw_n; free(raw); cJSON_Delete(head); free(plain);
+    ++attempts; *status = fail_upload ? 503 : 201; return fail_upload ? -1 : 0;
 }
 static void write_config(const char *dir, const char *source, int consent, const char *api) {
     cJSON *root = cJSON_CreateObject(), *paths = cJSON_CreateArray();
@@ -53,7 +57,7 @@ int main(int argc, char **argv) {
 #ifdef SF_CAPTURE_TEST
     if (argc == 4 && !strcmp(argv[1], "--post")) {
         size_t n = 0; char *json = capture_read(argv[3], &n); if (!json) return 1;
-        long status = 0; int rc = capture_post(argv[2], json, &status); free(json);
+        long status = 0; int rc = capture_post(argv[2], json, strlen(json), 0, &status); free(json);
         printf("HTTP %ld\n", status); return rc ? 1 : 0;
     }
 #endif
@@ -75,6 +79,15 @@ int main(int argc, char **argv) {
     cJSON_ReplaceItemInObjectCaseSensitive(record, "people", cJSON_CreateObject());
     char *damaged = cJSON_PrintUnformatted(root); assert(!capture_valid(damaged, identity)); free(damaged);
     cJSON_Delete(root); free(payload);
+    /* The upload form: the original bytes behind a header, compressed, and
+     * opened only by the name that carries their hash. */
+    size_t packed_n = 0; unsigned char *packed = capture_record(sample, strlen(sample), source, hash, &packed_n); assert(packed);
+    char record_name[80]; snprintf(record_name, sizeof(record_name), "%s.rec", hash); assert(capture_record_name(record_name));
+    size_t opened_n = 0; char *opened = capture_record_open(packed, packed_n, record_name, &opened_n);
+    assert(opened && opened_n == strlen(sample) && !memcmp(opened, sample, opened_n)); free(opened);
+    char wrong[80]; strcpy(wrong, record_name); wrong[0] = wrong[0] == '0' ? '1' : '0';
+    assert(!capture_record_open(packed, packed_n, wrong, &opened_n));
+    packed[packed_n / 2] ^= 0x55; assert(!capture_record_open(packed, packed_n, record_name, &opened_n)); free(packed);
     const char *bad[] = {
         "SimforeverProbeDB={version='x',value=os.execute('touch bad')}",
         "SimforeverProbeDB={version='x',a=1,a=2}",
@@ -83,7 +96,19 @@ int main(int argc, char **argv) {
         "SimforeverProbeDB={version='x',a='\\999'}",
         "SimforeverProbeDB={version='x'", "SimforeverProbeDB={};evil=1",
     };
-    for (size_t i = 0; i < sizeof(bad)/sizeof(*bad); ++i) assert(!capture_payload(bad[i], strlen(bad[i]), source, hash));
+    for (size_t i = 0; i < sizeof(bad)/sizeof(*bad); ++i) {
+        assert(!capture_payload(bad[i], strlen(bad[i]), source, hash));
+        assert(!capture_record(bad[i], strlen(bad[i]), source, hash, &packed_n));
+    }
+    /* A recording past the parser's reach (over 8 MiB) is sent as it is, once
+     * it starts as the probe's; anything else is not. */
+    size_t big_n = 9u * 1024u * 1024u; char *big = malloc(big_n + 1); assert(big);
+    memcpy(big, "SimforeverProbeDB = {\n", 22); for (size_t i = 22; i < big_n; ++i) big[i] = (char)('a' + i % 23);
+    big[big_n - 1] = '}'; big[big_n] = 0; char big_hash[65]; assert(!capture_hash_bytes(big, big_n, big_hash));
+    packed = capture_record(big, big_n, source, big_hash, &packed_n); assert(packed && packed_n < big_n / 4);
+    snprintf(record_name, sizeof(record_name), "%s.rec", big_hash);
+    opened = capture_record_open(packed, packed_n, record_name, &opened_n); assert(opened && opened_n == big_n); free(opened); free(packed);
+    big[0] = 'X'; assert(!capture_record(big, big_n, source, big_hash, &packed_n)); free(big);
     char depth[512] = "SimforeverProbeDB="; for (int i = 0; i < 70; ++i) strcat(depth, "{");
     for (int i = 0; i < 70; ++i) strcat(depth, "}");
     assert(!capture_lua(depth, strlen(depth)));
@@ -157,6 +182,12 @@ int main(int argc, char **argv) {
     collector.poll = 0; capture_tick(&collector, fake_post); assert(attempts == before + 4);
     collector.poll = 0; capture_tick(&collector, fake_post); assert(attempts == before + 4);
     capture_close(&collector);
+    /* No watch list: the probe file under the game folder's accounts is found. */
+    static char wow[PATH_CAP], wtf[PATH_CAP], accounts[PATH_CAP], account[PATH_CAP], saved[PATH_CAP], probe[PATH_CAP];
+    assert(!path_join(wow, dir, "wow") && !path_join(wtf, wow, "WTF") && !path_join(accounts, wtf, "Account") &&
+           !path_join(account, accounts, "12345#1") && !path_join(saved, account, "SavedVariables") && !path_join(probe, saved, "SimforeverProbe.lua"));
+    assert(!mkdir_tree(saved)); assert(!capture_atomic(probe, sample, strlen(sample)));
+    static char found[16][PATH_CAP]; assert(capture_probe_files(wow, found, 16) == 1 && !strcmp(found[0], probe));
     char *dry[] = {"test", "-config", dir, "-dry-run", NULL}; assert(!capture_init(&collector, 4, dry));
     char *values[] = {"test", "-name", "-dry-run", "-config", dir, NULL}; assert(capture_init(&collector, 5, values));
     puts("capture checks passed: full fields, strict Lua, queue, consent, independent receipts, restart, quota and diagnostics");

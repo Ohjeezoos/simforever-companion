@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import zlib
 
 from addon_payload import generate
 from ui_payload import generate as generate_ui
@@ -157,14 +158,15 @@ def main():
             }))
             subprocess.run([str(args_bundle), *desktop_flags, "--no-update", "--no-addon", "-config", str(config), *extra],
                            env=smoke_env, capture_output=True, check=True)
-            captures = list((config / "recordings").glob("*.json"))
+            captures = list((config / "recordings").glob("*.rec"))
             if len(captures) != int(expect_capture):
                 raise RuntimeError("collector launch/disable/diagnostic boundary failed")
             if captures:
-                payload = json.loads(captures[0].read_bytes())
-                if (base64.b64decode(payload["evidence"]["data"], validate=True) != raw or
-                        payload["evidence"]["sha256"] != hashlib.sha256(raw).hexdigest() or
-                        payload["capture"]["unknownFixture"]["answer"] != 42 or
+                head, _, original = zlib.decompress(captures[0].read_bytes()).partition(b"\n")
+                header = json.loads(head)
+                if (original != raw or header["format"] != "simforever-savedvariables-2" or
+                        header["sha256"] != hashlib.sha256(raw).hexdigest() or header["bytes"] != len(raw) or
+                        captures[0].name != header["sha256"] + ".rec" or
                         list((config / "recordings").glob("*.ack"))):
                     raise RuntimeError("local evidence or refusal did not survive worker launch")
         gate_open, gate_hold = tmp / "addon-gate-open.txt", tmp / "addon-gate-hold.txt"

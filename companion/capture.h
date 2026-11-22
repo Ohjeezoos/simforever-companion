@@ -5,6 +5,23 @@
 #define SF_CAPTURE_H
 #define CJSON_NESTING_LIMIT 64
 #include "vendor/cJSON.c"
+/* miniz (MIT, 3.0.2, vendor/miniz) compresses a recording in zlib format. */
+#define MINIZ_NO_STDIO
+#define MINIZ_NO_TIME
+#define MINIZ_NO_ARCHIVE_APIS
+#define MINIZ_NO_ZLIB_COMPATIBLE_NAMES
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpedantic"
+#pragma GCC diagnostic ignored "-Wsign-compare"
+#pragma GCC diagnostic ignored "-Wunused-function"
+#pragma GCC diagnostic ignored "-Wimplicit-fallthrough"
+#pragma GCC diagnostic ignored "-Wcast-qual"
+#endif
+#include "vendor/miniz/miniz.c"
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 #include <ctype.h>
 #include <time.h>
 #include <signal.h>
@@ -405,7 +422,63 @@ static size_t capture_receive(void *data, size_t width, size_t count, void *arg)
     return n;
 }
 #endif
-static int capture_post(const char *url, const char *json, long *status) {
+/* A recording for upload: a one-line JSON header (format, the original file's
+ * SHA-256, a source id and its size), a newline, then the original bytes, all
+ * zlib-compressed. Nothing is reparsed or rewritten, so a recording of tens of
+ * megabytes costs a compression and not a JSON tree; a source of up to 8 MiB is
+ * still parsed first so a file that is not a recording stays local. */
+#define CAPTURE_RECORD_FORMAT "simforever-savedvariables-2"
+static unsigned char *capture_record(const char *raw, size_t n, const char *source, const char hash[65], size_t *out_n) {
+    if (!n || n > CAPTURE_SOURCE_LIMIT) return NULL;
+    if (n <= CAPTURE_LIMIT / 2) { cJSON *root = capture_lua(raw, n); if (!root) return NULL; cJSON_Delete(root); }
+    else {
+        size_t i = 0; if (n >= 3 && (unsigned char)raw[0] == 0xEF && (unsigned char)raw[1] == 0xBB && (unsigned char)raw[2] == 0xBF) i = 3;
+        while (i < n && isspace((unsigned char)raw[i])) ++i;
+        if (n - i < 17 || memcmp(raw + i, "SimforeverProbeDB", 17)) return NULL;
+    }
+    char source_hash[65], head[512];
+    if (capture_hash_bytes(source, strlen(source), source_hash)) return NULL;
+    int hn = snprintf(head, sizeof(head), "{\"format\":\"%s\",\"sha256\":\"%s\",\"sourceId\":\"%s\",\"bytes\":%zu}\n",
+                      CAPTURE_RECORD_FORMAT, hash, source_hash, n);
+    if (hn <= 0 || (size_t)hn >= sizeof(head)) return NULL;
+    size_t plain_n = (size_t)hn + n; unsigned char *plain = malloc(plain_n); if (!plain) return NULL;
+    memcpy(plain, head, (size_t)hn); memcpy(plain + hn, raw, n);
+    mz_ulong bound = mz_compressBound((mz_ulong)plain_n), packed = bound;
+    unsigned char *out = malloc((size_t)bound);
+    int rc = out ? mz_compress2(out, &packed, plain, (mz_ulong)plain_n, 6) : MZ_MEM_ERROR; free(plain);
+    if (rc != MZ_OK || packed > CAPTURE_LIMIT) { free(out); return NULL; }
+    *out_n = (size_t)packed; return out;
+}
+/* The original bytes inside a queued recording, checked against its header and
+ * its file name; NULL when anything disagrees. */
+static char *capture_record_open(const unsigned char *data, size_t n, const char *name, size_t *raw_n) {
+    mz_stream z; memset(&z, 0, sizeof(z)); if (mz_inflateInit(&z) != MZ_OK) return NULL;
+    size_t cap = n * 4 < 1048576 ? 1048576 : n * 4, limit = CAPTURE_SOURCE_LIMIT + 1024, used = 0;
+    if (cap > limit) cap = limit;
+    unsigned char *buf = malloc(cap + 1); int rc = MZ_OK;
+    z.next_in = data; z.avail_in = (unsigned int)n;
+    while (buf && rc == MZ_OK) {
+        if (used == cap) {
+            if (cap >= limit) { rc = MZ_BUF_ERROR; break; }
+            size_t next = cap * 2 > limit ? limit : cap * 2; unsigned char *p = realloc(buf, next + 1);
+            if (!p) { rc = MZ_MEM_ERROR; break; } buf = p; cap = next;
+        }
+        z.next_out = buf + used; z.avail_out = (unsigned int)(cap - used); rc = mz_inflate(&z, MZ_NO_FLUSH); used = cap - z.avail_out;
+    }
+    int whole = buf && rc == MZ_STREAM_END && z.avail_in == 0; mz_inflateEnd(&z);
+    if (!whole) { free(buf); return NULL; }
+    unsigned char *nl = memchr(buf, '\n', used < 512 ? used : 512);
+    cJSON *head = nl ? cJSON_ParseWithLengthOpts((const char *)buf, (size_t)(nl - buf), NULL, 0) : NULL;
+    const char *format = capture_text(head, "format"), *hash = capture_text(head, "sha256");
+    cJSON *bytes = cJSON_GetObjectItemCaseSensitive(head, "bytes"); size_t rn = nl ? used - (size_t)(nl - buf) - 1 : 0;
+    char computed[65];
+    int ok = format && !strcmp(format, CAPTURE_RECORD_FORMAT) && hash && strlen(hash) == 64 && !strncmp(name, hash, 64) &&
+        cJSON_IsNumber(bytes) && bytes->valuedouble == (double)rn && rn && !capture_hash_bytes((const char *)nl + 1, rn, computed) && !strcmp(computed, hash);
+    cJSON_Delete(head);
+    if (!ok) { free(buf); return NULL; }
+    memmove(buf, nl + 1, rn); buf[rn] = 0; *raw_n = rn; return (char *)buf;
+}
+static int capture_post(const char *url, const char *body, size_t body_n, int record, long *status) {
     int ok = 0; CaptureBuffer response = {0}; *status = 0;
 #ifdef _WIN32
     wchar_t *w = wide(url); URL_COMPONENTS u = {0}; u.dwStructSize = sizeof(u);
@@ -414,13 +487,15 @@ static int capture_post(const char *url, const char *json, long *status) {
     if (!w || !WinHttpCrackUrl(w, 0, 0, &u) || u.nScheme != INTERNET_SCHEME_HTTPS || u.dwHostNameLength >= 256) goto done;
     wchar_t host[256]; memcpy(host, u.lpszHostName, u.dwHostNameLength * sizeof(wchar_t)); host[u.dwHostNameLength] = 0;
     session = WinHttpOpen(L"Simforever-Collector/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, NULL, NULL, 0);
-    if (!session || !WinHttpSetTimeouts(session, 5000, 5000, 10000, 10000)) goto done;
+    if (!session || !WinHttpSetTimeouts(session, 5000, 5000, 120000, 60000)) goto done;
     conn = WinHttpConnect(session, host, u.nPort, 0); if (!conn) goto done;
     req = WinHttpOpenRequest(conn, L"POST", u.lpszUrlPath, NULL, NULL, NULL, WINHTTP_FLAG_SECURE);
     DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
     if (!req || !WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy))) goto done;
-    size_t n = strlen(json); if (n > CAPTURE_LIMIT) goto done;
-    if (!WinHttpSendRequest(req, L"Content-Type: application/json\r\n", (DWORD)-1, (void *)json, (DWORD)n, (DWORD)n, 0) || !WinHttpReceiveResponse(req, NULL)) goto done;
+    size_t n = body_n; if (n > CAPTURE_LIMIT) goto done;
+    const wchar_t *kind = record ? L"Content-Type: application/vnd.simforever.recording+zlib\r\nX-Simforever-Recording: 2\r\n"
+                                 : L"Content-Type: application/json\r\n";
+    if (!WinHttpSendRequest(req, kind, (DWORD)-1, (void *)body, (DWORD)n, (DWORD)n, 0) || !WinHttpReceiveResponse(req, NULL)) goto done;
     DWORD code = 0, length = sizeof(code);
     if (!WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, NULL, &code, &length, NULL)) goto done;
     *status = (long)code;
@@ -443,16 +518,17 @@ done:
         curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "https");
         curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
         curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 5L);
-        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 20L);
+        curl_easy_setopt(curl, CURLOPT_TIMEOUT, 180L);
 #ifdef SF_CAPTURE_TEST
         /* Only fixture binaries can trust the disposable integration CA. */
         const char *ca = getenv("SF_CAPTURE_TEST_CA");
         if (ca) curl_easy_setopt(curl, CURLOPT_CAINFO, ca);
 #endif
         curl_easy_setopt(curl, CURLOPT_USERAGENT, "Simforever-Collector/1");
-        curl_easy_setopt(curl, CURLOPT_POSTFIELDS, json);
-        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)strlen(json));
-        struct curl_slist *headers = curl_slist_append(NULL, "Content-Type: application/json");
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body);
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)body_n);
+        struct curl_slist *headers = curl_slist_append(NULL, record ? "Content-Type: application/vnd.simforever.recording+zlib" : "Content-Type: application/json");
+        if (record) headers = curl_slist_append(headers, "X-Simforever-Recording: 2");
         curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
         curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, capture_receive);
         curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
@@ -471,7 +547,13 @@ done:
     free(response.s); return ok ? 0 : -1;
 }
 
+static int capture_record_name(const char *name) {
+    if (strlen(name) != 68 || strcmp(name + 64, ".rec")) return 0;
+    for (int i = 0; i < 64; ++i) if (!isxdigit((unsigned char)name[i]) || (name[i] >= 'A' && name[i] <= 'F')) return 0;
+    return 1;
+}
 static int capture_filename(const char *name) {
+    if (capture_record_name(name)) return 1;
     if (strlen(name) != 69 || strcmp(name + 64, ".json")) return 0;
     for (int i = 0; i < 64; ++i) if (!isxdigit((unsigned char)name[i]) || (name[i] >= 'A' && name[i] <= 'F')) return 0;
     return 1;
@@ -524,9 +606,10 @@ static int capture_enqueue(CaptureCollector *c, const char *source, uint64_t *us
     if (!check || n != check_n || memcmp(raw, check, n)) { free(raw); free(check); return -1; }
     free(check); char hash[65];
     if (capture_hash_bytes(raw, n, hash)) { free(raw); return -1; }
-    char *json = capture_payload(raw, n, source, hash);
-    const char *data = json ? json : raw; size_t size = json ? strlen(json) : n;
-    char name[80], path[PATH_CAP]; snprintf(name, sizeof(name), "%s.%s", hash, json ? "json" : "lua");
+    size_t packed_n = 0; unsigned char *packed = capture_record(raw, n, source, hash, &packed_n);
+    char *json = (char *)packed;
+    const char *data = json ? json : raw; size_t size = json ? packed_n : n;
+    char name[80], path[PATH_CAP]; snprintf(name, sizeof(name), "%s.%s", hash, json ? "rec" : "lua");
     if (path_join(path, c->queue, name)) { free(raw); free(json); return -1; }
     FILE *existing = open_file(path, "rb");
     if (existing) { fclose(existing); free(raw); free(json); return 0; }
@@ -564,7 +647,7 @@ static const char capture_notice[] =
     "Share complete Simforever recordings?\n\n"
     "This includes your character's measurements, game/addon versions, item readings, loot sources, "
     "and the group members or inspected players recorded by the addon, including names and gear. "
-    "The original addon recording is retained alongside its parsed contents.\n\n"
+    "The original addon recording is sent, compressed.\n\n"
     "This is additional to the existing measurement and combat-log uploads. "
     "Declining keeps complete recordings on this computer. The existing uploader keeps its own settings.\n\n"
     "You can inspect a recording without uploading with --capture-probe INPUT OUTPUT.\n\n"
@@ -606,7 +689,7 @@ static int capture_authorize(CaptureCollector *c, const char *url) {
     int rc = json ? capture_atomic(path, json, strlen(json)) : -1; free(json);
     c->grant = 0; return !rc && allowed;
 }
-static int capture_send_one(CaptureCollector *c, CaptureFiles *files, const char *url, int (*post)(const char *, const char *, long *)) {
+static int capture_send_one(CaptureCollector *c, CaptureFiles *files, const char *url, int (*post)(const char *, const char *, size_t, int, long *)) {
     size_t start = 0;
     while (start < files->count && strcmp(files->names[start], c->cursor) <= 0) ++start;
     for (size_t k = 0; k < files->count; ++k) {
@@ -614,11 +697,14 @@ static int capture_send_one(CaptureCollector *c, CaptureFiles *files, const char
         if (capture_ack_path(c, name, url, ack) || path_join(path, c->queue, name)) continue;
         FILE *f = open_file(ack, "rb"); if (f) { fclose(f); continue; }
         strcpy(c->cursor, name); size_t n = 0; char *json = capture_read(path, &n); if (!json) continue;
-        if (!capture_valid(json, name)) {
+        int record = capture_record_name(name), whole = 0;
+        if (record) { size_t raw_n = 0; char *raw = capture_record_open((const unsigned char *)json, n, name, &raw_n); whole = raw != NULL; free(raw); }
+        else whole = capture_valid(json, name);
+        if (!whole) {
             free(json); capture_note(c, "Queued recording failed its integrity check; retained locally and not uploaded.");
             continue;
         }
-        long status = 0; int rc = post(url, json, &status); free(json);
+        long status = 0; int rc = post(url, json, record ? n : strlen(json), record, &status); free(json);
         if (!rc) {
             if (capture_atomic(ack, "acknowledged\n", 13)) return -1;
             capture_note(c, "Complete recording acknowledged by the platform; local evidence retained.");
@@ -630,7 +716,46 @@ static int capture_send_one(CaptureCollector *c, CaptureFiles *files, const char
     }
     return 0;
 }
-static void capture_tick(CaptureCollector *c, int (*post)(const char *, const char *, long *)) {
+/* Each account's SavedVariables/SimforeverProbe.lua under <wow>/WTF/Account. */
+typedef struct { char accounts[PATH_CAP], wtf[PATH_CAP], pattern[PATH_CAP], account[PATH_CAP], saved[PATH_CAP], probe[PATH_CAP]; } CaptureProbePaths;
+static int capture_probe_files_in(const char *wow, char found[][PATH_CAP], int most, CaptureProbePaths *buf);
+static int capture_probe_files(const char *wow, char found[][PATH_CAP], int most) {
+    /* Six paths of PATH_CAP on the heap: a Windows thread's stack is 1 MB. */
+    CaptureProbePaths *buf = malloc(sizeof *buf); if (!buf) return 0;
+    int count = capture_probe_files_in(wow, found, most, buf); free(buf); return count;
+}
+static int capture_probe_files_in(const char *wow, char found[][PATH_CAP], int most, CaptureProbePaths *buf) {
+    char *accounts = buf->accounts, *wtf = buf->wtf; int count = 0;
+    if (path_join(wtf, wow, "WTF") || path_join(accounts, wtf, "Account")) return 0;
+#ifdef _WIN32
+    char *pattern = buf->pattern; if (path_join(pattern, accounts, "*")) return 0;
+    wchar_t *w = wide_path(pattern); WIN32_FIND_DATAW data;
+    HANDLE find = w ? FindFirstFileW(w, &data) : INVALID_HANDLE_VALUE; free(w);
+    if (find == INVALID_HANDLE_VALUE) return 0;
+    do {
+        char name[512];
+        if (!(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
+            !WideCharToMultiByte(CP_UTF8, 0, data.cFileName, -1, name, sizeof(name), NULL, NULL) || name[0] == '.') continue;
+#else
+    DIR *d = opendir(accounts); if (!d) return 0; struct dirent *entry;
+    while ((entry = readdir(d))) {
+        const char *name = entry->d_name; if (name[0] == '.') continue;
+#endif
+        char *account = buf->account, *saved = buf->saved, *probe = buf->probe;
+        if (count >= most || path_join(account, accounts, name) || path_join(saved, account, "SavedVariables") ||
+            path_join(probe, saved, "SimforeverProbe.lua")) continue;
+        FILE *f = open_file(probe, "rb"); if (!f) continue; fclose(f);
+        strcpy(found[count++], probe);
+#ifdef _WIN32
+    } while (FindNextFileW(find, &data));
+    FindClose(find);
+#else
+    }
+    closedir(d);
+#endif
+    return count;
+}
+static void capture_tick(CaptureCollector *c, int (*post)(const char *, const char *, size_t, int, long *)) {
     if (time(NULL) < c->poll) return;
     c->poll = time(NULL) + 15;
     cJSON *cfg = capture_config(c->config); if (!cfg) return;
@@ -639,8 +764,18 @@ static void capture_tick(CaptureCollector *c, int (*post)(const char *, const ch
     CaptureFiles files;
     if (capture_files(c->queue, &files)) { capture_files_free(&files); cJSON_Delete(cfg); return; }
     uint64_t used = files.size; capture_files_free(&files);
-    cJSON *paths = cJSON_GetObjectItemCaseSensitive(cfg, "watch"), *p;
-    cJSON_ArrayForEach(p, paths) if (cJSON_IsString(p)) (void)capture_enqueue(c, p->valuestring, &used);
+    cJSON *paths = cJSON_GetObjectItemCaseSensitive(cfg, "watch"), *p; int watched = 0;
+    cJSON_ArrayForEach(p, paths) if (cJSON_IsString(p)) { (void)capture_enqueue(c, p->valuestring, &used); ++watched; }
+    /* No watch list: the probe's own file under each account of the game
+     * folder the companion was given. */
+    const char *wow = capture_text(cfg, "wowPath");
+    if (!watched && wow && *wow) {
+        /* 16 paths of PATH_CAP are 512 KB, half of a Windows thread's stack. */
+        char (*found)[PATH_CAP] = malloc(16 * sizeof *found);
+        int count = found ? capture_probe_files(wow, found, 16) : 0;
+        for (int i = 0; i < count; ++i) (void)capture_enqueue(c, found[i], &used);
+        free(found);
+    }
     char url[4096];
     if (!capture_url(cfg, url) && capture_authorize(c, url)) {
         if (!capture_files(c->queue, &files)) (void)capture_send_one(c, &files, url, post);

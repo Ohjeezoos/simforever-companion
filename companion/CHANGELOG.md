@@ -1,3 +1,12 @@
+# 0.48.0
+
+- Complete recordings reach the platform. The companion finds Simforever
+  Probe's saved file in your game folder by itself, and sends a recording of
+  any size up to 64 MB compressed (a 28 MB file goes as about 2 MB), where
+  before only recordings under 8 MB could be sent and none were. Your shape-
+  shift form, buffs and pet now arrive with your character's readings.
+- Bundles miniz 3.0.2 (MIT) to compress recordings.
+
 # 0.47.0
 
 - The window no longer says Syncing for the whole time you play. A session's
