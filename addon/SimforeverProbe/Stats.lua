@@ -74,7 +74,9 @@ end
 local function gear(unit)
 	unit = unit or "player"
 	local out = {}
-	for slot = 1, 19 do
+	-- Slot 0 is the ammunition, which no combat log line names and which an
+	-- Auto Shot's damage carries beside the ranged attack power.
+	for slot = 0, 19 do
 		local link = ns.api("GetInventoryItemLink", unit, slot)
 		if link then
 			local id = link:match("item:(%d+)")

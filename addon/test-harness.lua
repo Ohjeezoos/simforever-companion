@@ -220,7 +220,10 @@ assert(snap.build.version == "1.60.1" and snap.build.build == "69893", "snapshot
 assert(snap.stats.strengthBase == 10, "base stat not recorded")
 assert(snap.stats.strengthPos == 12 and snap.stats.strengthNeg == 2, "stat buffs not recorded")
 assert(snap.stats.intellectBase == 40, "base stat wrong for a later index")
-assert(snap.spellPower.fire and snap.gear[1].id == 12641, "gear or spell power wrong")
+local bySlot = {}
+for _, g in ipairs(snap.gear) do bySlot[g.slot] = g.id end
+assert(snap.spellPower.fire and bySlot[1] == 12641, "gear or spell power wrong")
+assert(bySlot[0] == 12640, "the ammunition slot is not recorded")
 -- Weapon skill against the target's defence is what the melee hit table is
 -- built on, so a swing whose skill nobody wrote down says nothing about it.
 assert(snap.skills, "weapon skills not recorded")

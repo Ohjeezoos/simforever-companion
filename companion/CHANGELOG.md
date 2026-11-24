@@ -1,3 +1,10 @@
+# 0.49.0
+
+- Bundles Simforever Probe 0.38.0, which also records the item in your
+  ammunition slot with your gear. Combat logs never name the arrows or bullets
+  a shot carries, so a hunter's recorded ammunition is what lets an Auto Shot's
+  damage be split into ranged attack power and the ammunition's own share.
+
 # 0.48.0
 
 - Complete recordings reach the platform. The companion finds Simforever
