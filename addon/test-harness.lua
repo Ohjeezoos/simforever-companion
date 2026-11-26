@@ -186,7 +186,7 @@ local function run(during, seed, passive)
 	events, frames, ns, SimforeverProbeDB, asked, gameMessages = {}, {}, {}, seed, {}, {}
 	resetPopup()
 	logging, cvars, loggingCalls = false, {}, 0
-	for _, file in ipairs({ "Secret.lua", "Core.lua", "Stats.lua", "ItemIDs.lua", "Items.lua", "Collection.lua", "Combat.lua", "Kills.lua", "Battlegrounds.lua", "Wealth.lua", "Titles.lua", "Transmog.lua", "Export.lua" }) do
+	for _, file in ipairs({ "Secret.lua", "Core.lua", "Stats.lua", "ItemIDs.lua", "Items.lua", "Collection.lua", "Combat.lua", "Kills.lua", "Battlegrounds.lua", "Wealth.lua", "Titles.lua", "Transmog.lua", "AchievementData.lua", "Achievements.lua", "AchievementUI.lua", "Export.lua" }) do
 		assert(loadfile("SimforeverProbe/" .. file))(ADDON, ns)
 	end
 	fire("ADDON_LOADED", ADDON)
@@ -1163,3 +1163,109 @@ do
     print("ok: transmog appearances and sets are counted, and nothing is kept without the functions")
 end
 
+
+do
+    -- Achievements: what the game already knows counts at once and quietly; later
+    -- progress raises the alert. The window builds and draws every view.
+    local saved = { UnitLevel = UnitLevel, UnitGUID = UnitGUID, GetInstanceInfo = GetInstanceInfo, CreateFrame = CreateFrame,
+        UnitName = UnitName, UnitClass = UnitClass, UnitRace = UnitRace, UnitIsPlayer = UnitIsPlayer,
+        UnitIsDead = UnitIsDead, UnitIsEnemy = UnitIsEnemy, C_QuestLog = C_QuestLog, GetSubZoneText = GetSubZoneText,
+        UnitFactionGroup = UnitFactionGroup }
+    local level, map, kind = 24, 0, "none"
+    UnitLevel = function() return level end
+    UnitGUID = function(u) if u == "player" then return "Player-1-ACHV" end return nil end
+    GetInstanceInfo = function() return "x", kind, 0, "", 0, 0, false, map end
+    C_QuestLog = { GetAllCompletedQuestIDs = function() local t = {} for i = 1, 60 do t[i] = i end return t end,
+        IsQuestFlaggedCompleted = function() return false end }
+    GetSubZoneText = function() return "" end
+    local ns2, d = run(nil, nil, true)
+    local A, UI = ns2.achievements, ns2.achievementUI
+    local function id(name, faction)
+        for k, a in pairs(ns2.ACHIEVEMENTS) do
+            if a.name == name and (faction == nil or a.faction == faction or a.faction == -1) then return k end
+        end
+        error("no achievement " .. name)
+    end
+    local alerts = {}
+    table.insert(A.listeners, function(k) alerts[#alerts + 1] = ns2.ACHIEVEMENTS[k].name end)
+    A.scan()
+    local s = d.achievements["Player-1-ACHV"]
+    assert(s.done[id("Level 20")] and s.done[id("Level 10")] and not s.done[id("Level 30")], "levels already reached were not counted")
+    assert(s.done[id("50 Quests Completed")] and not s.done[id("100 Quests Completed")], "completed quests were not counted")
+    assert(#alerts == 0, "what was already done raised alerts")
+    level = 30
+    A.scan()
+    assert(s.done[id("Level 30")] and alerts[1] == "Level 30", "a new level did not raise the alert")
+
+    -- Gold looted and a boss killed.
+    A.onMoneyMessage(YOU_LOOT_MONEY and YOU_LOOT_MONEY:format("100 Gold") or "You loot 100 Gold")
+    A.encounter("Edwin VanCleef", 1)
+    A.scan()
+    local hundred
+    for k, a in pairs(ns2.ACHIEVEMENTS) do if a.criteria[1].t == 67 and a.criteria[1].q == 1000000 then hundred = k end end
+    assert(s.done[hundred], "looted gold did not count")
+    assert(s.done[id("Deadmines")], "a boss kill did not count")
+
+    -- Honorable kills: thirty in one Arathi Basin, and a class seen before the kill.
+    UnitIsPlayer = function() return true end
+    UnitName = function(u) if u == "target" then return "Losa" end return "Probe" end
+    UnitClass = function(u) if u == "target" then return "Mage", "MAGE", 8 end return "Warrior", "WARRIOR", 1 end
+    UnitRace = function(u) if u == "target" then return "Human", "Human", 1 end return "Orc", "Orc", 2 end
+    A.remember("target")
+    map, kind = 529, "pvp"
+    A.enteredWorld()
+    for _ = 1, 30 do A.honorableKill("Losa") end
+    A.scan()
+    assert(s.done[id("The Grim Reaper")], "thirty kills in one battle did not count")
+    local mage
+    for _, c in ipairs(ns2.ACHIEVEMENTS[id("That Takes Class")].criteria) do if c.a == 8 then mage = c end end
+    assert(select(3, A.criterion(mage)), "a kill on a seen mage did not count")
+
+    -- A won Arathi Basin with three bases assaulted.
+    A.battleground({ map = 529, winner = 0, faction = "Horde", statNames = { "Bases Assaulted", "Bases Defended" },
+        scores = { { name = "Probe", kb = 4, deaths = 1, stats = { { value = 3 }, { value = 0 } } } } })
+    assert(s.done[id("Arathi Basin Victory")] and s.done[id("Disgracin' The Basin")], "a battleground result did not count")
+    assert(not s.done[id("Overly Defensive")], "an objective not done counted")
+
+    -- A hug on a dead enemy, and a duel won.
+    UnitIsDead = function() return true end
+    UnitIsEnemy = function() return true end
+    A.emote("HUG")
+    if DUEL_WINNER_KNOCKOUT then A.onSystemMessage(DUEL_WINNER_KNOCKOUT:format("Probe", "Losa")) else A.onSystemMessage("Probe has defeated Losa in a duel") end
+    A.scan()
+    assert(s.done[id("Make Love, Not Warcraft")], "a hug on a dead enemy did not count")
+
+    -- A Horde character does not see Alliance achievements.
+    for k, a in pairs(ns2.ACHIEVEMENTS) do
+        if a.faction == 1 then assert(not A.available(k), "an Alliance achievement shown to the Horde") break end
+    end
+
+    -- The window: any frame call is accepted, and every view draws.
+    local function permissive()
+        local o = {}
+        local shown = false
+        return setmetatable(o, { __index = function(t, k)
+            if k == "IsShown" then return function() return shown end end
+            if k == "Show" then return function() shown = true end end
+            if k == "Hide" then return function() shown = false end end
+            if k == "CreateTexture" or k == "CreateFontString" then return function() return permissive() end end
+            if k == "GetStringHeight" then return function() return 12 end end
+            return function() end
+        end })
+    end
+    CreateFrame = function() return permissive() end
+    UI.toggle()
+    assert(UI.frame and UI.frame:IsShown(), "the window did not open")
+    UI.category = ns2.ACHIEVEMENT_CATEGORIES[1].id
+    UI.refresh()
+    UI.expanded = id("That Takes Class")
+    UI.category = ns2.ACHIEVEMENTS[UI.expanded].cat
+    UI.refresh()
+    UI.filter = "Completed"
+    UI.refresh()
+    UI.alert(id("Level 30"))
+    UI.toggle()
+    assert(not UI.frame:IsShown(), "the window did not close")
+    for k, v in pairs(saved) do _G[k] = v end
+    print("ok: achievements count past progress quietly, events, battlegrounds and the window")
+end

@@ -1,0 +1,636 @@
+-- The achievement window and the "Achievement Earned" alert, laid out like
+-- WotLK 3.3.5's Blizzard_AchievementUI with the textures the Forever client
+-- still ships under Interface\AchievementFrame. Built the first time it opens.
+-- /sfp achievements or /sfa opens it.
+local ADDON, ns = ...
+
+local UI = {}
+ns.achievementUI = UI
+
+local ART = "Interface\\AchievementFrame\\"
+local FILTERS = { "All", "Completed", "Incomplete" }
+local ROW_W, ROW_H = 480, 84
+
+local function font(name, fallback)
+	return (_G[name] and name) or fallback
+end
+
+local function backdropTemplate()
+	return (BackdropTemplateMixin and "BackdropTemplate") or nil
+end
+
+local function tex(parent, layer, file, w, h, l, r, t, b)
+	local x = parent:CreateTexture(nil, layer)
+	if file then x:SetTexture(file) end
+	if w then x:SetSize(w, h) end
+	if l then x:SetTexCoord(l, r, t, b) end
+	return x
+end
+
+local function A() return ns.achievements end
+local function store() return A() and A().store() end
+
+local function done(id)
+	local s = store()
+	return s and s.done[id]
+end
+
+local function date(when)
+	if not when or when == 0 or type(_G.date) ~= "function" then return "" end
+	local ok, text = pcall(_G.date, "%m/%d/%y", when)
+	return ok and text or ""
+end
+
+-- Which achievements a category shows: available to this character, and in a
+-- series only the earned ones and the next.
+local function shown(cat, filter)
+	local out = {}
+	for id, a in pairs(ns.ACHIEVEMENTS or {}) do
+		if a.cat == cat and A().available(id) then
+			local visible = not a.prev or done(a.prev) or done(id)
+			local earned = done(id) and true or false
+			if visible and (filter == "All" or (filter == "Completed") == earned) then out[#out + 1] = id end
+		end
+	end
+	table.sort(out, function(x, y)
+		local ax, ay = ns.ACHIEVEMENTS[x], ns.ACHIEVEMENTS[y]
+		if ax.order ~= ay.order then return (ax.order or 0) < (ay.order or 0) end
+		return x < y
+	end)
+	return out
+end
+
+local function children(parent)
+	local out = {}
+	for _, c in ipairs(ns.ACHIEVEMENT_CATEGORIES or {}) do
+		if c.parent == parent then out[#out + 1] = c end
+	end
+	table.sort(out, function(x, y) return (x.order or 0) < (y.order or 0) end)
+	return out
+end
+
+-- Earned and total in a category and everything under it.
+local function tally(cat)
+	local earned, total = 0, 0
+	local function walk(id)
+		for aid, a in pairs(ns.ACHIEVEMENTS or {}) do
+			if a.cat == id and A().available(aid) then
+				total = total + 1
+				if done(aid) then earned = earned + 1 end
+			end
+		end
+		for _, c in ipairs(children(id)) do walk(c.id) end
+	end
+	walk(cat)
+	return earned, total
+end
+UI.tally = tally
+
+local function progressBar(parent, w)
+	local bar = CreateFrame("StatusBar", nil, parent)
+	bar:SetSize(w or 212, 14)
+	bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+	bar:SetStatusBarColor(0, 0.6, 0, 1)
+	local bg = tex(bar, "BACKGROUND")
+	bg:SetAllPoints()
+	bg:SetColorTexture(0, 0, 0, 0.4)
+	local left = tex(bar, "ARTWORK", ART .. "UI-Achievement-ProgressBar-Border", 16, 0, 0, 0.0625, 0, 0.75)
+	left:SetPoint("TOPLEFT", -6, 5)
+	left:SetPoint("BOTTOMLEFT", -6, -5)
+	local right = tex(bar, "ARTWORK", ART .. "UI-Achievement-ProgressBar-Border", 16, 0, 0.812, 0.8745, 0, 0.75)
+	right:SetPoint("TOPRIGHT", 6, 5)
+	right:SetPoint("BOTTOMRIGHT", 6, -5)
+	local mid = tex(bar, "ARTWORK", ART .. "UI-Achievement-ProgressBar-Border", nil, nil, 0.0625, 0.812, 0, 0.75)
+	mid:SetPoint("TOPLEFT", left, "TOPRIGHT")
+	mid:SetPoint("BOTTOMRIGHT", right, "BOTTOMLEFT")
+	bar.text = bar:CreateFontString(nil, "OVERLAY", font("GameFontHighlightSmall", "GameFontNormalSmall"))
+	bar.text:SetPoint("CENTER", 0, 0)
+	return bar
+end
+
+local function shortMoney(copper)
+	local g = math.floor(copper / 10000)
+	return g > 0 and (g .. "g") or (math.floor(copper / 100) .. "s")
+end
+
+local function progressText(c, have, need)
+	if c.money then return ("%s / %s"):format(shortMoney(have), shortMoney(need)) end
+	return ("%d / %d"):format(math.min(have, need), need)
+end
+
+-- One achievement row.
+local function newRow(parent)
+	local row = CreateFrame("Button", nil, parent, backdropTemplate())
+	row:SetSize(ROW_W, ROW_H)
+	if row.SetBackdrop then
+		row:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, edgeSize = 16 })
+	end
+	row.bg = tex(row, "BACKGROUND", ART .. "UI-Achievement-Parchment-Horizontal")
+	row.bg:SetPoint("TOPLEFT", 3, -3)
+	row.bg:SetPoint("BOTTOMRIGHT", -3, 3)
+	local corners = {
+		{ "BOTTOMLEFT", -2, -2, 0, .5, 0, 1, .2 }, { "BOTTOMRIGHT", 2, -2, .5, 1, 0, 1, .2 },
+		{ "TOPLEFT", -2, -20, 1, .5, 1, 0, .1 }, { "TOPRIGHT", 2, -20, .5, 0, 1, 0, .1 } }
+	for _, k in ipairs(corners) do
+		local t = tex(row, "BORDER", ART .. "UI-Achievement-Tsunami-Corners", 32, 32, k[4], k[5], k[6], k[7])
+		t:SetPoint(k[1], k[2], k[3])
+		t:SetVertexColor(1, 1, 1, k[8])
+	end
+	row.title = tex(row, "ARTWORK", ART .. "UI-Achievement-Title", nil, nil, 0, 0.9765625, 0, 0.3125)
+	row.title:SetHeight(24)
+	row.title:SetPoint("TOPLEFT", 5, -5)
+	row.title:SetPoint("TOPRIGHT", -5, -5)
+	row.title:SetAlpha(0.8)
+	row.glow = tex(row, "ARTWORK", ART .. "UI-Achievement-Parchment-Highlight")
+	row.glow:SetPoint("TOPLEFT", row.title, "BOTTOMLEFT", 0, 4)
+	row.glow:SetPoint("BOTTOMRIGHT", 0, 4)
+	row.label = row:CreateFontString(nil, "OVERLAY", font("GameFontHighlightMedium", "GameFontHighlight"))
+	row.label:SetSize(320, 20)
+	row.label:SetPoint("TOP", row.title, "TOP", 0, 0)
+	row.desc = row:CreateFontString(nil, "OVERLAY", font("AchievementDescriptionFont", "GameFontHighlight"))
+	row.desc:SetWidth(330)
+	row.desc:SetPoint("TOP", 0, -30)
+	-- The icon in its frame.
+	row.icon = CreateFrame("Frame", nil, row)
+	row.icon:SetSize(60, 60)
+	row.icon:SetPoint("TOPLEFT", 8, -9)
+	row.icon.bling = tex(row.icon, "BORDER", ART .. "UI-Achievement-Bling", 116, 116)
+	row.icon.bling:SetPoint("CENTER", -1, 1)
+	row.icon.texture = tex(row.icon, "ARTWORK", nil, 50, 50)
+	row.icon.texture:SetPoint("CENTER", 0, 3)
+	row.icon.frame = tex(row.icon, "OVERLAY", ART .. "UI-Achievement-IconFrame", 72, 72, 0, 0.5625, 0, 0.5625)
+	row.icon.frame:SetPoint("CENTER", -1, 2)
+	-- The points shield and the date under it.
+	row.shield = CreateFrame("Frame", nil, row)
+	row.shield:SetSize(64, 64)
+	row.shield:SetPoint("TOPRIGHT", -6, 0)
+	row.shield.icon = tex(row.shield, "BACKGROUND", ART .. "UI-Achievement-Shields", 66, 64, 0, .5, 0, 1)
+	row.shield.icon:SetPoint("TOPRIGHT", 0, -6)
+	row.shield.points = row.shield:CreateFontString(nil, "OVERLAY", font("AchievementPointsFont", "GameFontNormal"))
+	row.shield.points:SetSize(32, 16)
+	row.shield.points:SetPoint("TOPRIGHT", -18, -26)
+	row.date = row:CreateFontString(nil, "OVERLAY", font("AchievementDateFont", "GameFontNormalSmall"))
+	row.date:SetPoint("TOP", row.shield, "BOTTOM", -3, 6)
+	row.bar = progressBar(row)
+	row.bar:SetPoint("TOP", row.desc, "BOTTOM", 0, -6)
+	row.lines = {}
+	row.highlight = tex(row, "HIGHLIGHT", "Interface\\PaperDollInfoFrame\\UI-Character-ReputationBar-Highlight")
+	row.highlight:SetPoint("TOPLEFT", 3, -3)
+	row.highlight:SetPoint("BOTTOMRIGHT", -3, 3)
+	row.highlight:SetBlendMode("ADD")
+	row.highlight:SetAlpha(0.25)
+	row:SetScript("OnClick", function(self)
+		UI.expanded = (UI.expanded ~= self.id) and self.id or nil
+		UI.refresh()
+	end)
+	return row
+end
+
+local function criterionLine(row, i)
+	local line = row.lines[i]
+	if line then return line end
+	line = CreateFrame("Frame", nil, row)
+	line:SetSize(170, 15)
+	line.check = tex(line, "ARTWORK", ART .. "UI-Achievement-Criteria-Check", 20, 16, 0, 0.625, 0, 1)
+	line.check:SetPoint("LEFT", 0, -3)
+	line.name = line:CreateFontString(nil, "OVERLAY", font("AchievementCriteriaFont", "GameFontHighlightSmall"))
+	line.name:SetPoint("LEFT", line.check, "RIGHT", 5, 2)
+	line.name:SetWidth(150)
+	line.name:SetJustifyH("LEFT")
+	row.lines[i] = line
+	return line
+end
+
+local function fill(row, id)
+	local a = ns.ACHIEVEMENTS[id]
+	local when = done(id)
+	row.id = id
+	row.label:SetText(a.name)
+	row.desc:SetText(a.desc)
+	row.icon.texture:SetTexture(a.icon)
+	row.shield.points:SetText(a.points and a.points > 0 and a.points or "")
+	row.date:SetText(when and date(when) or "")
+	if when then
+		row.title:SetTexCoord(0, 0.9765625, 0, 0.3125)
+		row.bg:SetTexture(ART .. "UI-Achievement-Parchment-Horizontal")
+		row.glow:SetVertexColor(1, 1, 1)
+		row.icon.bling:SetVertexColor(1, 1, 1, 1)
+		row.icon.frame:SetVertexColor(1, 1, 1, 1)
+		row.icon.texture:SetVertexColor(1, 1, 1, 1)
+		row.shield.icon:SetTexCoord(0, .5, 0, 1)
+		row.shield.points:SetVertexColor(1, 1, 1)
+		row.label:SetVertexColor(1, 1, 1)
+		row.desc:SetTextColor(0, 0, 0, 1)
+		row.desc:SetShadowOffset(0, 0)
+		if row.SetBackdropBorderColor then row:SetBackdropBorderColor(0.7, 0.15, 0.05, 1) end
+	else
+		row.title:SetTexCoord(0, 0.9765625, 0.34375, 0.65625)
+		row.bg:SetTexture(ART .. "UI-Achievement-Parchment-Horizontal-Desaturated")
+		row.glow:SetVertexColor(.22, .17, .13)
+		row.icon.bling:SetVertexColor(.6, .6, .6, 1)
+		row.icon.frame:SetVertexColor(.75, .75, .75, 1)
+		row.icon.texture:SetVertexColor(.55, .55, .55, 1)
+		row.shield.icon:SetTexCoord(.5, 1, 0, 1)
+		row.shield.points:SetVertexColor(.65, .65, .65)
+		row.label:SetVertexColor(.65, .65, .65)
+		row.desc:SetTextColor(1, 1, 1, 1)
+		row.desc:SetShadowOffset(1, -1)
+		if row.SetBackdropBorderColor then row:SetBackdropBorderColor(.5, .5, .5) end
+	end
+	-- A single counted criterion shows as a bar; otherwise the expanded row
+	-- lists each criterion with a check when met.
+	local crit = a.criteria
+	local single = #crit == 1 and crit[1].q and crit[1].q > 1 and crit[1].t ~= 46
+	for _, line in ipairs(row.lines) do line:Hide() end
+	row.bar:Hide()
+	local height = ROW_H
+	if single and not when then
+		local have, need = A().criterion(crit[1])
+		row.bar:SetMinMaxValues(0, need)
+		row.bar:SetValue(math.min(have, need))
+		row.bar.text:SetText(progressText(crit[1], have, need))
+		row.bar:Show()
+	elseif UI.expanded == id and #crit > 0 then
+		local columns = #crit > 4 and 2 or 1
+		for i, c in ipairs(crit) do
+			local line = criterionLine(row, i)
+			local _, _, met = A().criterion(c)
+			local col = (i - 1) % columns
+			local r = math.floor((i - 1) / columns)
+			line:ClearAllPoints()
+			line:SetPoint("TOPLEFT", row, "TOPLEFT", 80 + col * 180, -50 - row.desc:GetStringHeight() - r * 16)
+			line.name:SetText(c.n ~= "" and c.n or a.name)
+			line.check:SetShown(met and true or false)
+			if met then line.name:SetTextColor(1, 1, 1) else line.name:SetTextColor(.6, .6, .6) end
+			line:Show()
+		end
+		height = math.max(ROW_H, 60 + row.desc:GetStringHeight() + math.ceil(#crit / columns) * 16 + 10)
+	end
+	row:SetHeight(height)
+	return height
+end
+
+local function categoryButton(parent)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(158, 24)
+	b.bg = tex(b, "BACKGROUND", ART .. "UI-Achievement-Category-Background", 170, 32, 0, 0.6640625, 0, 1)
+	b.bg:SetPoint("TOPLEFT")
+	b.label = b:CreateFontString(nil, "ARTWORK", font("GameFontNormalLeftBottom", "GameFontNormal"))
+	b.label:SetPoint("BOTTOMLEFT", 16, 4)
+	b.label:SetPoint("TOPRIGHT", -8, -4)
+	b.label:SetJustifyH("LEFT")
+	local hl = b:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetTexture(ART .. "UI-Achievement-Category-Highlight")
+	hl:SetTexCoord(0, 0.6640625, 0, 1)
+	hl:SetBlendMode("ADD")
+	hl:SetPoint("TOPLEFT", 0, 0)
+	hl:SetPoint("BOTTOMRIGHT", -1, -7)
+	b.hl = hl
+	b:SetScript("OnClick", function(self)
+		UI.category = self.cat
+		if self.root then UI.openRoot = (UI.openRoot == self.cat and self.cat ~= "summary") and UI.openRoot or self.cat end
+		UI.expanded = nil
+		UI.refresh()
+	end)
+	return b
+end
+
+local function summaryBar(parent, w)
+	local bar = CreateFrame("StatusBar", nil, parent)
+	bar:SetSize(w or 234, 21)
+	bar:SetStatusBarTexture("Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar")
+	bar:SetStatusBarColor(0, 1, 0)
+	local fillbg = tex(bar, "BACKGROUND")
+	fillbg:SetAllPoints()
+	fillbg:SetColorTexture(0, 0, 0, 0.5)
+	local left = tex(bar, "OVERLAY", ART .. "UI-Achievement-Header", 32, 48, 0.423828125, 0.486, 0.56640625, 0.75)
+	left:SetPoint("TOPLEFT", -15, 16)
+	local right = tex(bar, "OVERLAY", ART .. "UI-Achievement-Header", 32, 48, 0.486, 0.423828125, 0.56640625, 0.75)
+	right:SetPoint("TOPRIGHT", 15, 16)
+	local mid = tex(bar, "OVERLAY", ART .. "UI-Achievement-Header", nil, nil, 0.889224609375, 0.486, 0.56640625, 0.75)
+	mid:SetPoint("TOPLEFT", left, "TOPRIGHT")
+	mid:SetPoint("BOTTOMRIGHT", right, "BOTTOMLEFT")
+	bar.label = bar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	bar.label:SetPoint("LEFT", 6, 4)
+	bar.text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	bar.text:SetPoint("RIGHT", -5, 3)
+	return bar
+end
+
+local function build()
+	local f = CreateFrame("Frame", "SimforeverAchievementFrame", UIParent, backdropTemplate())
+	f:SetSize(768, 500)
+	f:SetPoint("TOPLEFT", 0, -104)
+	f:SetFrameStrata("MEDIUM")
+	f:SetToplevel(true)
+	f:EnableMouse(true)
+	f:SetMovable(true)
+	f:RegisterForDrag("LeftButton")
+	f:SetScript("OnDragStart", f.StartMoving)
+	f:SetScript("OnDragStop", f.StopMovingOrSizing)
+	if f.SetBackdrop then
+		f:SetBackdrop({ edgeFile = ART .. "UI-Achievement-WoodBorder", tile = true, edgeSize = 64, tileSize = 32,
+			insets = { left = 5, right = 5, top = 5, bottom = 5 } })
+	end
+	local bg = tex(f, "BACKGROUND", "Interface\\TutorialFrame\\TutorialFrameBackground")
+	bg:SetPoint("TOPLEFT", 16, -16)
+	bg:SetPoint("BOTTOMRIGHT", -16, 16)
+	local function metal(file, w, h, point, x, y, l, r, t, b, point2, x2, y2)
+		local m = tex(f, "ARTWORK", ART .. file, w, h, l, r, t, b)
+		m:SetPoint(point, x, y)
+		if point2 then m:SetPoint(point2, x2, y2) end
+	end
+	metal("UI-Achievement-MetalBorder-Left", 16, 436, "LEFT", 14, 0, 0, 1, 0, .87)
+	metal("UI-Achievement-MetalBorder-Left", 16, 436, "RIGHT", -13, 0, 1, 0, .87, 0)
+	metal("UI-Achievement-MetalBorder-Top", 450, 16, "BOTTOMLEFT", 28, 13, 0, .87, 1, 0, "BOTTOMRIGHT", -28, 13)
+	metal("UI-Achievement-MetalBorder-Top", 450, 16, "TOPLEFT", 28, -12, .87, 0, 0, 1, "TOPRIGHT", -28, -12)
+	metal("UI-Achievement-MetalBorder-Joint", 32, 32, "TOPLEFT", 9, -7, 1, 0, 1, 0)
+	metal("UI-Achievement-MetalBorder-Joint", 32, 32, "TOPRIGHT", -8, -7, 0, 1, 1, 0)
+	metal("UI-Achievement-MetalBorder-Joint", 32, 32, "BOTTOMLEFT", 9, 8, 1, 0, 0, 1)
+	metal("UI-Achievement-MetalBorder-Joint", 32, 32, "BOTTOMRIGHT", -8, 8, 0, 1, 0, 1)
+	metal("UI-Achievement-WoodBorder-Corner", 64, 64, "TOPLEFT", 4, -2, 0, 1, 0, 1)
+	metal("UI-Achievement-WoodBorder-Corner", 64, 64, "TOPRIGHT", -4, -2, 1, 0, 0, 1)
+	metal("UI-Achievement-WoodBorder-Corner", 64, 64, "BOTTOMLEFT", 4, 3, 0, 1, 1, 0)
+	metal("UI-Achievement-WoodBorder-Corner", 64, 64, "BOTTOMRIGHT", -4, 3, 1, 0, 1, 0)
+
+	-- The header: title and this character's points.
+	local header = CreateFrame("Frame", nil, f)
+	header:SetSize(726, 106)
+	header:SetPoint("BOTTOMLEFT", f, "TOPLEFT", 26, -39)
+	local hl = tex(header, "BACKGROUND", ART .. "UI-Achievement-Header", 512, 106, 0, 1, 0, 0.4140625)
+	hl:SetPoint("BOTTOMLEFT")
+	local hr = tex(header, "BACKGROUND", ART .. "UI-Achievement-Header", 215, 100, 0, 0.419921875, 0.4140625, 0.8046875)
+	hr:SetPoint("BOTTOMLEFT", hl, "BOTTOMRIGHT")
+	local border = tex(header, "BORDER", ART .. "UI-Achievement-Header", 133, 39, 0.419921875, 0.6796875, 0.4140625, 0.56640625)
+	border:SetPoint("BOTTOM", header, "BOTTOM")
+	local title = header:CreateFontString(nil, "BORDER", "GameFontNormal")
+	title:SetPoint("BOTTOM", border, "TOP", 0, -2)
+	title:SetText("Simforever Achievements")
+	f.points = header:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+	f.points:SetPoint("CENTER", border, "CENTER", -8, -1)
+	local shield = tex(header, "ARTWORK", ART .. "UI-Achievement-TinyShield", 20, 20, 0, 0.625, 0, 0.625)
+	shield:SetPoint("LEFT", f.points, "RIGHT", 2, 0)
+
+	local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+	close:SetPoint("TOPRIGHT", 2, 2)
+	f.filter = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+	f.filter:SetSize(110, 20)
+	f.filter:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -40, -36)
+	f.filter:SetScript("OnClick", function()
+		local i = 1
+		for k, v in ipairs(FILTERS) do if v == UI.filter then i = k end end
+		UI.filter = FILTERS[i % #FILTERS + 1]
+		UI.refresh()
+	end)
+
+	-- Categories on the left.
+	local parch = tex(f, "ARTWORK", ART .. "UI-Achievement-Parchment")
+	parch:SetWidth(195)
+	parch:SetPoint("TOPLEFT", 25, -23)
+	parch:SetPoint("BOTTOMLEFT", 25, 23)
+	local cats = CreateFrame("Frame", nil, f, backdropTemplate())
+	cats:SetWidth(175)
+	cats:SetPoint("TOPLEFT", 21, -19)
+	cats:SetPoint("BOTTOMLEFT", 21, 20)
+	if cats.SetBackdrop then
+		cats:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, edgeSize = 16, tileSize = 16,
+			insets = { left = 5, right = 5, top = 5, bottom = 5 } })
+	end
+	local mark = tex(f, "OVERLAY", ART .. "UI-Achievement-AchievementWatermark", 256, 256)
+	mark:SetPoint("BOTTOMLEFT", parch, "BOTTOMLEFT")
+	f.cats, f.catButtons = cats, {}
+
+	-- Achievements on the right.
+	local pane = CreateFrame("Frame", nil, f, backdropTemplate())
+	pane:SetSize(504, 440)
+	pane:SetPoint("TOPLEFT", cats, "TOPRIGHT", 22, 0)
+	pane:SetPoint("BOTTOM", cats, "BOTTOM")
+	local paneBg = tex(pane, "BACKGROUND", ART .. "UI-Achievement-AchievementBackground")
+	paneBg:SetAllPoints()
+	if pane.SetBackdrop then
+		pane:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, edgeSize = 16, tileSize = 16,
+			insets = { left = 5, right = 5, top = 5, bottom = 5 } })
+	end
+	local scroll = CreateFrame("ScrollFrame", "SimforeverAchievementScroll", pane, "UIPanelScrollFrameTemplate")
+	scroll:SetPoint("TOPLEFT", 6, -6)
+	scroll:SetPoint("BOTTOMRIGHT", -26, 6)
+	local list = CreateFrame("Frame", nil, scroll)
+	list:SetSize(ROW_W, 400)
+	scroll:SetScrollChild(list)
+	f.scroll, f.list, f.rows = scroll, list, {}
+
+	-- The summary page.
+	local summary = CreateFrame("Frame", nil, pane)
+	summary:SetAllPoints()
+	f.summary = summary
+	summary.recentHeader = summary:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	summary.recentHeader:SetPoint("TOP", 0, -16)
+	summary.recentHeader:SetText("Recent Achievements")
+	summary.recent = {}
+	for i = 1, 4 do
+		local r = CreateFrame("Frame", nil, summary)
+		r:SetSize(460, 40)
+		r:SetPoint("TOP", 0, -36 - (i - 1) * 44)
+		r.icon = tex(r, "ARTWORK", nil, 32, 32)
+		r.icon:SetPoint("LEFT", 8, 0)
+		r.frame = tex(r, "OVERLAY", ART .. "UI-Achievement-IconFrame", 46, 46, 0, 0.5625, 0, 0.5625)
+		r.frame:SetPoint("CENTER", r.icon, "CENTER", -1, 1)
+		r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		r.name:SetPoint("LEFT", r.icon, "RIGHT", 12, 6)
+		r.desc = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		r.desc:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -2)
+		r.date = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+		r.date:SetPoint("RIGHT", -8, 0)
+		local line = tex(r, "BACKGROUND", ART .. "UI-Achievement-HorizontalShadow")
+		line:SetPoint("BOTTOMLEFT")
+		line:SetPoint("BOTTOMRIGHT")
+		line:SetHeight(8)
+		summary.recent[i] = r
+	end
+	summary.empty = summary:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+	summary.empty:SetPoint("TOP", 0, -90)
+	summary.empty:SetText("You have not earned any of these achievements yet.")
+	summary.overviewHeader = summary:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	summary.overviewHeader:SetPoint("TOP", 0, -226)
+	summary.overviewHeader:SetText("Progress Overview")
+	summary.total = summaryBar(summary, 470)
+	summary.total:SetPoint("TOP", 0, -262)
+	summary.bars = {}
+	f.pane = pane
+
+	if UISpecialFrames then table.insert(UISpecialFrames, "SimforeverAchievementFrame") end
+	f:Hide()
+	return f
+end
+
+local function layoutCategories(f)
+	for _, b in ipairs(f.catButtons) do b:Hide() end
+	local entries = { { cat = "summary", name = "Summary", root = true } }
+	for _, c in ipairs(children(-1)) do
+		entries[#entries + 1] = { cat = c.id, name = c.name, root = true }
+		if UI.openRoot == c.id then
+			for _, sub in ipairs(children(c.id)) do entries[#entries + 1] = { cat = sub.id, name = sub.name, sub = true } end
+		end
+	end
+	for i, e in ipairs(entries) do
+		local b = f.catButtons[i] or categoryButton(f.cats)
+		f.catButtons[i] = b
+		b.cat, b.root = e.cat, e.root
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", f.cats, "TOPLEFT", e.sub and 18 or 8, -8 - (i - 1) * 24)
+		b:SetWidth(e.sub and 148 or 158)
+		b.label:SetText(e.name)
+		if UI.category == e.cat then b:LockHighlight() else b:UnlockHighlight() end
+		b:Show()
+	end
+end
+
+local function layoutSummary(f)
+	local s = store()
+	local recent = {}
+	for id, when in pairs(s and s.done or {}) do
+		if ns.ACHIEVEMENTS[id] then recent[#recent + 1] = { id = id, when = when } end
+	end
+	table.sort(recent, function(x, y) return x.when > y.when end)
+	for i, r in ipairs(f.summary.recent) do
+		local e = recent[i]
+		if e then
+			local a = ns.ACHIEVEMENTS[e.id]
+			r.icon:SetTexture(a.icon)
+			r.name:SetText(("%s (%d)"):format(a.name, a.points or 0))
+			r.desc:SetText(a.desc)
+			r.date:SetText(date(e.when))
+			r:Show()
+		else
+			r:Hide()
+		end
+	end
+	f.summary.empty:SetShown(#recent == 0)
+	local earned, total = 0, 0
+	local roots = children(-1)
+	for i, c in ipairs(roots) do
+		local bar = f.summary.bars[i] or summaryBar(f.summary)
+		f.summary.bars[i] = bar
+		local e, t = tally(c.id)
+		earned, total = earned + e, total + t
+		bar:ClearAllPoints()
+		bar:SetPoint("TOPLEFT", f.summary, "TOPLEFT", 18 + ((i - 1) % 2) * 254, -300 - math.floor((i - 1) / 2) * 30)
+		bar:SetMinMaxValues(0, math.max(t, 1))
+		bar:SetValue(e)
+		bar.label:SetText(c.name)
+		bar.text:SetText(("%d/%d"):format(e, t))
+		bar:Show()
+	end
+	f.summary.total:SetMinMaxValues(0, math.max(total, 1))
+	f.summary.total:SetValue(earned)
+	f.summary.total.label:SetText("Achievements Earned")
+	f.summary.total.text:SetText(("%d/%d"):format(earned, total))
+end
+
+function UI.refresh()
+	local f = UI.frame
+	if not f or not f:IsShown() then return end
+	UI.filter = UI.filter or "All"
+	UI.category = UI.category or "summary"
+	f.points:SetText(A().points())
+	f.filter:SetText("Show: " .. UI.filter)
+	layoutCategories(f)
+	if UI.category == "summary" then
+		f.scroll:Hide()
+		f.summary:Show()
+		f.filter:Hide()
+		layoutSummary(f)
+		return
+	end
+	f.summary:Hide()
+	f.scroll:Show()
+	f.filter:Show()
+	for _, row in ipairs(f.rows) do row:Hide() end
+	local y = 0
+	for i, id in ipairs(shown(UI.category, UI.filter)) do
+		local row = f.rows[i] or newRow(f.list)
+		f.rows[i] = row
+		row:ClearAllPoints()
+		row:SetPoint("TOPLEFT", f.list, "TOPLEFT", 0, -y)
+		y = y + fill(row, id) + 2
+		row:Show()
+	end
+	f.list:SetHeight(math.max(y, 1))
+end
+
+function UI.toggle(category)
+	if not ns.ACHIEVEMENTS then return end
+	UI.frame = UI.frame or build()
+	if category then
+		UI.category = category
+	end
+	if UI.frame:IsShown() and not category then
+		UI.frame:Hide()
+	else
+		if A() then A().scan() end
+		UI.frame:Show()
+		UI.refresh()
+	end
+end
+
+-- The "Achievement Earned" alert.
+local function buildAlert()
+	local f = CreateFrame("Button", "SimforeverAchievementAlert", UIParent)
+	f:SetSize(300, 88)
+	f:SetPoint("BOTTOM", 0, 128)
+	f:SetFrameStrata("DIALOG")
+	local bg = tex(f, "BACKGROUND", ART .. "UI-Achievement-Alert-Background", nil, nil, 0, .605, 0, .703)
+	bg:SetAllPoints()
+	f.unlocked = f:CreateFontString(nil, "BACKGROUND", font("GameFontBlackTiny", "GameFontNormalSmall"))
+	f.unlocked:SetSize(200, 12)
+	f.unlocked:SetPoint("TOP", 7, -23)
+	f.unlocked:SetText("Achievement Earned")
+	f.name = f:CreateFontString(nil, "BACKGROUND", "GameFontHighlight")
+	f.name:SetSize(240, 16)
+	f.name:SetPoint("BOTTOMLEFT", 72, 36)
+	f.name:SetPoint("BOTTOMRIGHT", -60, 36)
+	f.icon = tex(f, "ARTWORK", nil, 50, 50)
+	f.icon:SetPoint("CENTER", f, "TOPLEFT", -26 + 62, 16 - 62 + 3)
+	local frame = tex(f, "OVERLAY", ART .. "UI-Achievement-IconFrame", 72, 72, 0, 0.5625, 0, 0.5625)
+	frame:SetPoint("CENTER", f.icon, "CENTER", -1, -1)
+	local shield = tex(f, "BACKGROUND", ART .. "UI-Achievement-Shields", 52, 48, 0, .5, 0, .9)
+	shield:SetPoint("TOPRIGHT", -9, -19)
+	f.points = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	f.points:SetPoint("CENTER", shield, "CENTER", 0, 2)
+	f:SetScript("OnClick", function(self)
+		self:Hide()
+		local a = ns.ACHIEVEMENTS[self.id]
+		if a then UI.toggle(a.cat) end
+	end)
+	f:Hide()
+	return f
+end
+
+function UI.alert(id)
+	local a = ns.ACHIEVEMENTS and ns.ACHIEVEMENTS[id]
+	if not a then return end
+	ns.log(("achievement earned: %s (%d points)."):format(a.name, a.points or 0))
+	UI.alertFrame = UI.alertFrame or buildAlert()
+	local f = UI.alertFrame
+	f.id = id
+	f.name:SetText(a.name)
+	f.icon:SetTexture(a.icon)
+	f.points:SetText(a.points or "")
+	f:SetAlpha(1)
+	f:Show()
+	pcall(ns.api, "PlaySound", 12891)
+	f.shownAt = (ns.api("GetTime") or 0)
+	if C_Timer and C_Timer.After then
+		C_Timer.After(5.5, function()
+			if f.shownAt and (ns.api("GetTime") or 0) - f.shownAt >= 5 then f:Hide() end
+		end)
+	end
+	UI.refresh()
+end
+
+if ns.achievements then
+	table.insert(ns.achievements.listeners, UI.alert)
+end
+
+SLASH_SIMFOREVER_ACHIEVEMENTS1 = "/sfa"
+SlashCmdList.SIMFOREVER_ACHIEVEMENTS = function() UI.toggle() end

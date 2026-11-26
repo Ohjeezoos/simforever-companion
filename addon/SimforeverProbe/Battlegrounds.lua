@@ -76,6 +76,7 @@ local function finish()
 		statNames = statNames, build = ns.build() })
 	while #ns.db.battlegrounds > MAX_MATCHES do table.remove(ns.db.battlegrounds, 1) end
 	current.saved = true
+	if ns.achievements then pcall(ns.achievements.battleground, ns.db.battlegrounds[#ns.db.battlegrounds]) end
 end
 
 local f = CreateFrame("Frame")

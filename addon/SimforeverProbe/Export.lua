@@ -153,7 +153,9 @@ SLASH_SIMFOREVER2 = "/simforever"
 SlashCmdList.SIMFOREVER = function(msg)
 	msg = (msg or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
 	local db = ns.db
-	if msg == "export" then
+	if msg == "achievements" or msg == "ach" then
+		if ns.achievementUI then ns.achievementUI.toggle() end
+	elseif msg == "export" then
 		showText(ns.toJSON(db), "Simforever export, press Ctrl+C to copy")
 	elseif msg == "ratings" then
 		showText(ns.toJSON({ character = db.character, ratings = db.ratings, snapshots = db.snapshots }), "Rating readings, press Ctrl+C to copy")

@@ -26,7 +26,7 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(first.read_bytes(), second.read_bytes())
         with zipfile.ZipFile(first) as archive:
             names = archive.namelist()
-            self.assertEqual(len(names), 15)  # Kills 0.39.0, Battlegrounds 0.40.0, Wealth 0.41.0, Titles 0.42.0, Transmog 0.43.0
+            self.assertEqual(len(names), 18)  # Kills 0.39, Battlegrounds 0.40, Wealth 0.41, Titles 0.42, Transmog 0.43, Achievement* 0.44
             self.assertTrue(all(name.startswith("SimforeverProbe/") for name in names))
             self.assertFalse(any(name.endswith((".md", ".env")) for name in names))
             self.assertNotIn("SimforeverProbe/test.lua", names)
