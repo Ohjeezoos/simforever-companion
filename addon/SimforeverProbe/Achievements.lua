@@ -13,7 +13,7 @@ ns.achievements = A
 A.listeners = {}
 
 local byType = {}
-local byQuest, bySpell, byItem, byEncounter = {}, {}, {}, {}
+local byQuest, bySpell, byItem, byEncounter, byEncounterId = {}, {}, {}, {}, {}
 
 local function index()
 	if A.indexed or not ns.ACHIEVEMENTS then return end
@@ -27,7 +27,10 @@ local function index()
 			if c.t == 28 or c.t == 69 or c.t == 29 or c.t == 110 then bySpell[c.a] = bySpell[c.a] or {}; table.insert(bySpell[c.a], c) end
 			if c.t == 41 then for _, s in ipairs(c.spells or {}) do bySpell[s] = bySpell[s] or {}; table.insert(bySpell[s], c) end end
 			if c.t == 36 or c.t == 42 or c.t == 57 then byItem[c.a] = byItem[c.a] or {}; table.insert(byItem[c.a], c) end
-			if c.t == 0 then byEncounter[c.encounter] = byEncounter[c.encounter] or {}; table.insert(byEncounter[c.encounter], c) end
+			if c.t == 0 then
+				byEncounter[c.encounter] = byEncounter[c.encounter] or {}; table.insert(byEncounter[c.encounter], c)
+				if c.encounterId then byEncounterId[c.encounterId] = byEncounterId[c.encounterId] or {}; table.insert(byEncounterId[c.encounterId], c) end
+			end
 		end
 	end
 end
@@ -46,6 +49,7 @@ local function store()
 		ns.db.achievements[guid] = s
 	end
 	s.done, s.counts, s.met = s.done or {}, s.counts or {}, s.met or {}
+	s.skills, s.matches = s.skills or {}, s.matches or {}
 	s.match = s.match or { counts = {} }
 	s.match.counts = s.match.counts or {}
 	return s
@@ -140,6 +144,16 @@ local function skills()
 			local name, header, _, rank, _, _, maxRank = ns.api("GetSkillLineInfo", i)
 			if name and not header then out[name] = { rank = rank or 0, max = maxRank or 0 } end
 		end
+		-- A collapsed header hides its skills, so the best rank seen is kept.
+		local s = store()
+		if s then
+			for name, k in pairs(out) do
+				local best = s.skills[name] or { rank = 0, max = 0 }
+				best.rank, best.max = math.max(best.rank, k.rank), math.max(best.max, k.max)
+				s.skills[name] = best
+			end
+			for name, best in pairs(s.skills) do out[name] = out[name] or best end
+		end
 		return out
 	end)
 end
@@ -172,7 +186,8 @@ local function standings()
 	return known("standings", function()
 		local out = { [8] = 0, [7] = 0, [6] = 0 }
 		for _, id in ipairs(ns.ACHIEVEMENT_FACTIONS or {}) do
-			local st = standing(id)
+			local _, _, _, _, _, _, _, _, isHeader, _, hasRep = ns.api("GetFactionInfoByID", id)
+			local st = (isHeader and not hasRep) and 0 or standing(id)
 			if st >= 8 then out[8] = out[8] + 1 end
 			if st >= 7 then out[7] = out[7] + 1 end
 			if st >= 6 then out[6] = out[6] + 1 end
@@ -264,6 +279,7 @@ function A.criterion(c)
 	elseif t == 88 then have = standings()[6]
 	elseif t == 113 then have = lifetimeHonorableKills()
 	elseif t == 36 then have = (ns.api("GetItemCount", c.a, true) or 0)
+	elseif t == 57 and c.slot then have = ns.api("GetInventoryItemID", "player", c.slot) and 1 or 0
 	elseif t == 57 then have = equipped(c.a) and 1 or 0
 	elseif t == 8 then have = s.done[c.a] and 1 or 0
 	elseif t == 69 and c.a == DUAL_SPEC then have = ((ns.api("GetNumTalentGroups") or 1) >= 2) and 1 or 0
@@ -280,6 +296,12 @@ end
 
 function A.complete(id)
 	local a = ns.ACHIEVEMENTS[id]
+	if a.sum then
+		-- One total over every criterion (With a Little Helper: 50 kills under any of the auras).
+		local total, need = 0, (a.criteria[1] and a.criteria[1].q) or 1
+		for _, c in ipairs(a.criteria) do total = total + (select(1, A.criterion(c)) or 0) end
+		return total >= need
+	end
 	local done = 0
 	for _, c in ipairs(a.criteria) do
 		local _, _, met = A.criterion(c)
@@ -303,6 +325,9 @@ local function award(id, quiet)
 	local s = store()
 	if not s or s.done[id] then return end
 	s.done[id] = now()
+	-- The first minute on a character is still the past arriving (journals and
+	-- counts load late): no alert for it.
+	if s.quietUntil and now() < s.quietUntil then quiet = true end
 	if not quiet then
 		for _, fn in ipairs(A.listeners) do pcall(fn, id) end
 	end
@@ -316,6 +341,7 @@ function A.scan()
 	if not s or not ns.ACHIEVEMENTS then return 0 end
 	cache = nil
 	local first = not s.initialized
+	if first then s.quietUntil = now() + 60 end
 	local earned = {}
 	local changed = true
 	while changed do
@@ -332,7 +358,7 @@ function A.scan()
 	cache = nil
 	-- What was already done before this version is recorded without a word: the
 	-- probe prints one line at login and no more.
-	if not first then
+	if not first and not (s.quietUntil and now() < s.quietUntil) then
 		for _, id in ipairs(earned) do
 			for _, fn in ipairs(A.listeners) do pcall(fn, id) end
 		end
@@ -340,9 +366,11 @@ function A.scan()
 	return #earned
 end
 
-local pending = false
+local pending, afterCombat = false, false
 function A.soon()
 	if pending then return end
+	-- Never in combat: the scan waits for the fight to end.
+	if ns.api("InCombatLockdown") == true then afterCombat = true return end
 	pending = true
 	local run = function() pending = false; A.scan() end
 	if C_Timer and C_Timer.After then C_Timer.After(1, run) else run() end
@@ -352,8 +380,9 @@ end
 
 local function pattern(format)
 	if type(format) ~= "string" then return nil end
-	local p = format:gsub("([%(%)%.%-%+%[%]%^%$%?%*])", "%%%1")
-	p = p:gsub("%%%d%$s", "(.-)"):gsub("%%%d%$d", "(%%d+)")
+	-- Positional markers ("%1$s") first, before "$" is escaped.
+	local p = format:gsub("%%%d%$([sd])", "%%%1")
+	p = p:gsub("([%(%)%.%-%+%[%]%^%$%?%*])", "%%%1")
 	p = p:gsub("%%s", "(.-)"):gsub("%%d", "(%%d+)")
 	return "^" .. p .. "$"
 end
@@ -402,16 +431,19 @@ function A.onHonorMessage(msg)
 	end
 end
 
-function A.encounter(name, success)
+function A.encounter(name, success, id)
 	index()
 	if success ~= 1 and success ~= true then return end
-	for _, c in ipairs(byEncounter[name] or {}) do meet(c) end
+	local list = (id and byEncounterId[id]) or byEncounter[name]
+	if not list then return end
+	for _, c in ipairs(list) do meet(c) end
 	A.soon()
 end
 
 function A.spellCast(spell)
 	index()
-	for _, c in ipairs(bySpell[spell] or {}) do
+	if not bySpell[spell] then return end
+	for _, c in ipairs(bySpell[spell]) do
 		if (c.t == 29 or c.t == 110 or c.t == 41) and conditions(c) then
 			local ok = true
 			if (c.tclass and c.tclass > 0) or (c.trace and c.trace > 0) then
@@ -427,13 +459,25 @@ end
 
 function A.auras()
 	index()
+	local s = store()
+	if not s then return end
+	local touched = false
 	for _, t in ipairs({ 28, 69 }) do
 		for _, c in ipairs(byType[t] or {}) do
-			local s = store()
-			if s and not s.met[c.id] and hasAura(c.a) then meet(c) end
+			if not s.met[c.id] then
+				local found
+				local byId = ns.lookup("C_UnitAuras.GetPlayerAuraBySpellID")
+				if type(byId) == "function" then
+					local ok, aura = pcall(byId, c.a)
+					found = ok and aura ~= nil
+				else
+					found = hasAura(c.a)
+				end
+				if found then meet(c) touched = true end
+			end
 		end
 	end
-	A.soon()
+	if touched then A.soon() end
 end
 
 function A.emote(token)
@@ -463,10 +507,11 @@ function A.onLootMessage(msg)
 	for _, p in ipairs(LOOT) do if msg:match(p) then mine = true break end end
 	if not mine then return end
 	local item = tonumber(msg:match("item:(%d+)"))
+	local touched = false
 	for _, c in ipairs(item and byItem[item] or {}) do
-		if c.t == 42 then add(c) end
+		if c.t == 42 then add(c) touched = true end
 	end
-	A.soon()
+	if touched then A.soon() end
 end
 
 local function money(text)
@@ -540,6 +585,16 @@ end
 function A.battleground(record)
 	index()
 	if type(record) ~= "table" then return end
+	-- One count per match, however many times it is handed over (a /reload).
+	local s0 = store()
+	local key = tostring(record.map) .. ":" .. tostring(record.enteredAt or record.endedAt)
+	if s0 then
+		if s0.matches[key] then return end
+		s0.matches[key] = record.endedAt or now()
+		local n = 0
+		for _ in pairs(s0.matches) do n = n + 1 end
+		if n > 300 then s0.matches = { [key] = s0.matches[key] } end
+	end
 	local me = ns.api("UnitName", "player")
 	local mine
 	for _, r in ipairs(record.scores or {}) do
@@ -553,7 +608,7 @@ function A.battleground(record)
 		local s = store()
 		for _, t in ipairs({ 30, 56 }) do
 			for _, c in ipairs(byType[t] or {}) do
-				if not c.inmap or c.inmap == record.map then
+				if (not c.inmap or c.inmap == record.map) and (not c.onmap or c.onmap == record.map) then
 					local value = 0
 					if t == 56 then
 						value = mine.kb or 0
@@ -577,6 +632,8 @@ function A.battleground(record)
 		end
 	end
 	A.scan()
+	-- The next match, even on the same map, starts its single-battle counts again.
+	if s0 then s0.match = { counts = {} } end
 end
 
 -- A new battleground starts its "single battle" counts again.
@@ -597,7 +654,7 @@ local STATE = { "PLAYER_LEVEL_UP", "SKILL_LINES_CHANGED", "UPDATE_FACTION", "BAG
 for _, e in ipairs(STATE) do ns.listen(f, e) end
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "QUEST_TURNED_IN", "CHAT_MSG_COMBAT_HONOR_GAIN", "ENCOUNTER_END",
 	"BOSS_KILL", "UNIT_SPELLCAST_SUCCEEDED", "UNIT_AURA", "CHAT_MSG_LOOT", "CHAT_MSG_MONEY", "CHAT_MSG_SYSTEM",
-	"LOOT_OPENED", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED" }) do
+	"LOOT_OPENED", "PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED", "PLAYER_REGEN_ENABLED" }) do
 	ns.listen(f, e)
 end
 f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, a5)
@@ -609,9 +666,11 @@ f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, a5)
 	elseif event == "CHAT_MSG_COMBAT_HONOR_GAIN" then
 		A.onHonorMessage(a1 or "")
 	elseif event == "ENCOUNTER_END" then
-		A.encounter(a2, a5)
+		A.encounter(a2, a5, a1)
 	elseif event == "BOSS_KILL" then
-		A.encounter(a2, 1)
+		A.encounter(a2, 1, a1)
+	elseif event == "PLAYER_REGEN_ENABLED" then
+		if afterCombat then afterCombat = false; A.soon() end
 	elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
 		if a1 == "player" then A.spellCast(a3) end
 	elseif event == "UNIT_AURA" then

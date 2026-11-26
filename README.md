@@ -4,7 +4,7 @@ The desktop companion for [Simforever](https://simforever.ohjeez.eu/).
 It installs the WoW Forever logging addon and uploads recordings while you play.
 
 Download the Windows companion from the website. The current Windows x64 and
-Linux x64 downloads are version 0.38.0. Other targets can be built from source.
+Linux x64 downloads are version 0.56.0. Other targets can be built from source.
 
 ## Windows
 
@@ -43,13 +43,13 @@ On Debian or Ubuntu, install a C compiler, `libcurl4-openssl-dev` and `libssl-de
 then build with:
 
 ```sh
-python3 companion/build.py --version 0.38.0 --target linux-amd64 --out dist
+python3 companion/build.py --version 0.56.0 --target linux-amd64 --out dist
 ```
 
 On Windows, use an MSVC developer terminal with Python and Go on PATH:
 
 ```powershell
-python companion/build.py --version 0.38.0 --target windows-amd64 --out dist
+python companion/build.py --version 0.56.0 --target windows-amd64 --out dist
 ```
 
 The build includes its native tests and packaged-worker checks. Windows needs
@@ -60,7 +60,7 @@ CommonCrypto. See [BUILDING.md](BUILDING.md) for other targets and checks.
 This source tree contains the companion, bundled addon, shared parsers and
 their tests. It does not contain the hosted services or simulation engine.
 The module path differs from the original platform checkout; these builds
-are not expected to be byte-identical to the published 0.38.0 executables.
+are not expected to be byte-identical to the published 0.56.0 executables.
 
 ## License
 

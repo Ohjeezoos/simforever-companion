@@ -388,8 +388,18 @@ static int capture_lock(CaptureCollector *c) {
 #endif
     c->active = 1; return 0;
 }
+/* A linked Windows companion names its account on each recording it sends, with
+ * the device token the contributor service issued, so the leaderboards and the
+ * ladder can tell whose recording it is. Set by the Windows launcher. */
+#ifdef _WIN32
+static int (*capture_account)(const char *config, char token[65]);
+static char capture_account_dir[PATH_CAP];
+#endif
 static int capture_init(CaptureCollector *c, int argc, char **argv) {
     memset(c, 0, sizeof(*c)); if (capture_default_config(c->config)) return 0;
+#ifdef _WIN32
+    capture_account_dir[0] = 0;
+#endif
     for (int i = 1; i < argc; ++i) {
         const char *p = argv[i]; if (*p != '-') break;
         ++p; if (*p == '-') ++p;
@@ -411,6 +421,9 @@ static int capture_init(CaptureCollector *c, int argc, char **argv) {
             break;
         }
     }
+#ifdef _WIN32
+    strcpy(capture_account_dir, c->config);
+#endif
     return 1;
 }
 
@@ -493,9 +506,21 @@ static int capture_post(const char *url, const char *body, size_t body_n, int re
     DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
     if (!req || !WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy))) goto done;
     size_t n = body_n; if (n > CAPTURE_LIMIT) goto done;
-    const wchar_t *kind = record ? L"Content-Type: application/vnd.simforever.recording+zlib\r\nX-Simforever-Recording: 2\r\n"
-                                 : L"Content-Type: application/json\r\n";
-    if (!WinHttpSendRequest(req, kind, (DWORD)-1, (void *)body, (DWORD)n, (DWORD)n, 0) || !WinHttpReceiveResponse(req, NULL)) goto done;
+    wchar_t kind[256];
+    wcscpy(kind, record ? L"Content-Type: application/vnd.simforever.recording+zlib\r\nX-Simforever-Recording: 2\r\n"
+                        : L"Content-Type: application/json\r\n");
+    char token[65] = {0};
+    if (record && capture_account && capture_account_dir[0] && capture_account(capture_account_dir, token)) {
+        wcscat(kind, L"Authorization: Bearer ");
+        size_t k = wcslen(kind);
+        for (int i = 0; i < 64 && token[i]; ++i) kind[k + i] = (wchar_t)token[i];
+        kind[k + 64] = 0;
+        wcscat(kind, L"\r\n");
+    }
+    SecureZeroMemory(token, sizeof(token));
+    int sent = WinHttpSendRequest(req, kind, (DWORD)-1, (void *)body, (DWORD)n, (DWORD)n, 0);
+    SecureZeroMemory(kind, sizeof(kind));
+    if (!sent || !WinHttpReceiveResponse(req, NULL)) goto done;
     DWORD code = 0, length = sizeof(code);
     if (!WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, NULL, &code, &length, NULL)) goto done;
     *status = (long)code;
@@ -646,7 +671,10 @@ static int capture_ack_path(CaptureCollector *c, const char *name, const char *u
 static const char capture_notice[] =
     "Share complete Simforever recordings?\n\n"
     "This includes your character's measurements, game/addon versions, item readings, loot sources, "
-    "and the group members, inspected players and battleground scoreboards recorded by the addon, including names and gear. "
+    "your gold and its daily history, titles, transmog appearance counts, achievement progress, the moments of "
+    "your kill screenshots, and the group members, inspected players and battleground scoreboards and winners "
+    "recorded by the addon, including names and gear. Gold, titles, appearances and battleground results reach "
+    "Simforever's leaderboards and ladder only through these recordings. "
     "The original addon recording is sent, compressed.\n\n"
     "This is additional to the existing measurement and combat-log uploads. "
     "Declining keeps complete recordings on this computer. The existing uploader keeps its own settings.\n\n"
@@ -683,7 +711,7 @@ static int capture_authorize(CaptureCollector *c, const char *url) {
     cJSON *consent = cJSON_CreateObject();
     cJSON_AddStringToObject(consent, "endpoint", url);
     cJSON_AddBoolToObject(consent, "approved", allowed);
-    cJSON_AddStringToObject(consent, "notice", "complete-recordings-1");
+    cJSON_AddStringToObject(consent, "notice", "complete-recordings-2");
     cJSON_AddNumberToObject(consent, "at", (double)time(NULL));
     char *json = cJSON_PrintUnformatted(consent); cJSON_Delete(consent);
     int rc = json ? capture_atomic(path, json, strlen(json)) : -1; free(json);

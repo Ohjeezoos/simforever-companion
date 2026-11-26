@@ -309,7 +309,7 @@ static int desktop_save(Desktop *d, int grant) {
         cJSON *consent = cJSON_CreateObject();
         cJSON_AddStringToObject(consent, "endpoint", url);
         cJSON_AddBoolToObject(consent, "approved", grant && d->share && d->complete);
-        cJSON_AddStringToObject(consent, "notice", "complete-recordings-1");
+        cJSON_AddStringToObject(consent, "notice", "complete-recordings-2");
         cJSON_AddStringToObject(consent, "source", d->automatic_share ? "automatic-setup" : "settings");
         cJSON_AddNumberToObject(consent, "at", (double)time(NULL));
         rc = desktop_json(d->config, "capture-consent.json", consent); cJSON_Delete(consent);
@@ -565,7 +565,7 @@ static void desktop_settings_save(Desktop *d, int share, int complete, int autor
         if (!rc) {
             cJSON *consent = cJSON_CreateObject(); cJSON_AddStringToObject(consent, "endpoint", url);
             cJSON_AddBoolToObject(consent, "approved", d->share && complete);
-            cJSON_AddStringToObject(consent, "notice", "complete-recordings-1");
+            cJSON_AddStringToObject(consent, "notice", "complete-recordings-2");
             rc = desktop_json(d->config, "capture-consent.json", consent); cJSON_Delete(consent);
         }
         cJSON *prefs = cJSON_CreateObject(); cJSON_AddBoolToObject(prefs, "completeRecordings", complete); cJSON_AddBoolToObject(prefs, "autorun", autorun);

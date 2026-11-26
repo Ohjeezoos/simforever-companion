@@ -45,8 +45,9 @@ local function begin()
 		current = nil
 		return
 	end
-	if current and current.map == map then return end
-	local _, faction = ns.api("UnitFactionGroup", "player")
+	if current and current.map == map and not current.saved then return end
+	-- The first return is "Horde" or "Alliance" in every language; the second is translated.
+	local faction = ns.api("UnitFactionGroup", "player")
 	current = { map = map, name = name, enteredAt = ns.api("GetServerTime"), level = ns.api("UnitLevel", "player"),
 		faction = faction, homeGroup = ns.api("GetNumGroupMembers", 1) }
 end
@@ -70,7 +71,11 @@ local function finish()
 		for s = 1, statCount do statNames[s] = (ns.api("GetBattlefieldStatInfo", s)) end
 	end
 	ns.db.battlegrounds = ns.db.battlegrounds or {}
-	table.insert(ns.db.battlegrounds, { map = current.map, name = current.name, enteredAt = current.enteredAt,
+	-- The saved data is shared by every character on the account, so each match
+	-- names the character who played it.
+	local recorder, recorderName = ns.api("UnitGUID", "player"), ns.api("UnitName", "player")
+	table.insert(ns.db.battlegrounds, { recorder = recorder, recorderName = recorderName,
+		map = current.map, name = current.name, enteredAt = current.enteredAt,
 		endedAt = ns.api("GetServerTime"), runMs = ns.api("GetBattlefieldInstanceRunTime"), winner = winner,
 		faction = current.faction, level = current.level, homeGroup = current.homeGroup, scores = scores,
 		statNames = statNames, build = ns.build() })

@@ -455,6 +455,9 @@ fallback:
 
 #include "capture.h"
 #include "addon.h"
+#ifdef _WIN32
+static int contributor_load(const char *dir, char secret[65]);
+#endif
 #ifndef _WIN32
 #include "logs_posix.h"
 #endif
@@ -537,7 +540,7 @@ static int launch(const char *path, int argc, char **argv, int handoff) {
     if (!handoff && !desktop_stop && !no_addon && addon_init(&addon, argc, argv)) addon_start(&addon);
     CaptureCollector collector;
     int collect = !handoff && !no_collect && capture_init(&collector, argc, argv);
-    if (collect) { collector.grant = collect_yes; collector.quiet = desktop_stop != NULL; }
+    if (collect) { collector.grant = collect_yes; collector.quiet = desktop_stop != NULL; capture_account = contributor_load; }
     if (collect) capture_tick(&collector, capture_post);
     while (WaitForSingleObject(pi.hProcess, 1000) == WAIT_TIMEOUT) {
         if (desktop_stop && WaitForSingleObject(desktop_stop, 0) == WAIT_OBJECT_0) {

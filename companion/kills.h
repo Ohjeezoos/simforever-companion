@@ -1,6 +1,6 @@
 /* Kill screenshots for the player's world PvP kill page.
  *
- * The probe keeps the server time of each kill it took a screenshot at in
+ * The probe keeps the PC clock time of each kill it took a screenshot at in
  * SimforeverProbeSettings.killShots, written to its SavedVariables file when
  * the game saves. A screenshot's file name (WoWScrnShot_MMDDYY_HHMMSS.jpg) is
  * the player's local clock; it belongs to a kill when it was taken from the

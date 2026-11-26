@@ -1,3 +1,39 @@
+# 0.56.0
+
+- A linked Windows companion names its account on each complete recording it
+  sends, so the gold, titles, transmog appearances, achievements and
+  battleground results in it count for that account's characters on the
+  leaderboards and the battleground ladder. Recordings from an unlinked
+  companion do not count there.
+- The complete-recordings notice lists what those recordings now carry: gold,
+  titles, transmog appearance counts, achievement progress, kill screenshot
+  moments and battleground results.
+- Bundles Simforever Probe 0.45.0. Its fixes are listed in the addon's
+  changelog.
+
+# 0.55.0
+
+- Bundles Simforever Probe 0.44.0, which adds 171 Wrath of the Lich King
+  achievements that fit WoW Forever, in a window you open with `/sfa` in game.
+  Progress is kept in the addon's saved data and sent with complete
+  recordings.
+
+# 0.54.0
+
+- Bundles Simforever Probe 0.43.0, which counts the transmog appearances and
+  sets your characters have unlocked, as the game's appearance collection
+  counts them, for the transmog leaderboard.
+
+# 0.53.0
+
+- Bundles Simforever Probe 0.42.0, which counts and names the titles each of
+  your characters knows, for the titles leaderboard.
+
+# 0.52.0
+
+- Bundles Simforever Probe 0.41.0, which keeps the gold each of your
+  characters carries for the wealth leaderboard.
+
 # 0.51.0
 
 - Bundles Simforever Probe 0.40.0, which keeps each battleground's final

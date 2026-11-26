@@ -67,6 +67,9 @@ GetCVar = function(name) return cvars[name] end
 SetCVar = function(name, value) cvars[name] = tostring(value); return true end
 time = os.time
 GetServerTime = os.time
+-- The client's duel results, with its positional markers.
+DUEL_WINNER_KNOCKOUT = "%1$s has defeated %2$s in a duel"
+DUEL_WINNER_RETREAT = "%2$s has fled from %1$s in a duel"
 GetBuildInfo = function() return "1.60.1", "69893", "Sep 17 2026", 16001 end
 UnitName = function() return "Probe" end
 GetRealmName = function() return "Beta" end
@@ -998,12 +1001,14 @@ end
 do
     -- Kill screenshots: off until the player turns them on, one per kill,
     -- none in a battleground, and each kept by its moment for the companion.
-    local saved = { COMBATLOG_HONORGAIN, Screenshot, IsInInstance, GetServerTime }
+    local saved = { COMBATLOG_HONORGAIN, Screenshot, IsInInstance, GetServerTime, time }
     COMBATLOG_HONORGAIN = "%s dies, honorable kill Rank: %s (Estimated Honor Points: %d)"
     local shots, kind, now = 0, "none", 1000
     Screenshot = function() shots = shots + 1 end
     IsInInstance = function() return kind ~= "none", kind end
-    GetServerTime = function() return now end
+    -- The moment kept is the PC clock, as the screenshot file names are.
+    GetServerTime = function() return now + 7 end
+    time = function() return now end
     SimforeverProbeSettings = nil
     run(nil, nil, true)
     local kill = function(who) fire("CHAT_MSG_COMBAT_HONOR_GAIN", who .. " dies, honorable kill Rank: Private (Estimated Honor Points: 12)") end
@@ -1027,7 +1032,7 @@ do
     SlashCmdList.SIMFOREVER("screenshots off")
     kill("Third")
     assert(shots == 2, "a screenshot was taken after they were turned off")
-    COMBATLOG_HONORGAIN, Screenshot, IsInInstance, GetServerTime = table.unpack(saved, 1, 4)
+    COMBATLOG_HONORGAIN, Screenshot, IsInInstance, GetServerTime, time = table.unpack(saved, 1, 5)
     print("ok: kill screenshots are off until turned on, one per kill, none in battlegrounds, moments kept")
 end
 
@@ -1193,18 +1198,21 @@ do
     assert(s.done[id("Level 20")] and s.done[id("Level 10")] and not s.done[id("Level 30")], "levels already reached were not counted")
     assert(s.done[id("50 Quests Completed")] and not s.done[id("100 Quests Completed")], "completed quests were not counted")
     assert(#alerts == 0, "what was already done raised alerts")
+    -- Past the first minute, new progress raises the alert.
+    local realClock = GetServerTime
+    GetServerTime = function() return realClock() + 120 end
     level = 30
     A.scan()
     assert(s.done[id("Level 30")] and alerts[1] == "Level 30", "a new level did not raise the alert")
 
     -- Gold looted and a boss killed.
     A.onMoneyMessage(YOU_LOOT_MONEY and YOU_LOOT_MONEY:format("100 Gold") or "You loot 100 Gold")
-    A.encounter("Edwin VanCleef", 1)
+    A.encounter("A name in another language", 1, 2733)
     A.scan()
     local hundred
     for k, a in pairs(ns2.ACHIEVEMENTS) do if a.criteria[1].t == 67 and a.criteria[1].q == 1000000 then hundred = k end end
     assert(s.done[hundred], "looted gold did not count")
-    assert(s.done[id("Deadmines")], "a boss kill did not count")
+    assert(s.done[id("Ragefire Chasm")], "a boss kill did not count by its encounter id")
 
     -- Honorable kills: thirty in one Arathi Basin, and a class seen before the kill.
     UnitIsPlayer = function() return true end
@@ -1227,13 +1235,20 @@ do
     assert(s.done[id("Arathi Basin Victory")] and s.done[id("Disgracin' The Basin")], "a battleground result did not count")
     assert(not s.done[id("Overly Defensive")], "an objective not done counted")
 
-    -- A hug on a dead enemy, and a duel won.
+    -- A hug on a dead enemy, and duels, with the client's positional strings,
+    -- through the event frame: any other system message must pass quietly.
     UnitIsDead = function() return true end
     UnitIsEnemy = function() return true end
     A.emote("HUG")
-    if DUEL_WINNER_KNOCKOUT then A.onSystemMessage(DUEL_WINNER_KNOCKOUT:format("Probe", "Losa")) else A.onSystemMessage("Probe has defeated Losa in a duel") end
     A.scan()
     assert(s.done[id("Make Love, Not Warcraft")], "a hug on a dead enemy did not count")
+    fire("CHAT_MSG_SYSTEM", "You are now Away: AFK")
+    fire("CHAT_MSG_SYSTEM", "Losa has defeated Probe in a duel")
+    A.scan()
+    assert(not s.done[id("Duel-icious")], "a lost duel counted")
+    fire("CHAT_MSG_SYSTEM", "Losa has fled from Probe in a duel")
+    A.scan()
+    assert(s.done[id("Duel-icious")], "a won duel did not count")
 
     -- A Horde character does not see Alliance achievements.
     for k, a in pairs(ns2.ACHIEVEMENTS) do
@@ -1267,5 +1282,113 @@ do
     UI.toggle()
     assert(not UI.frame:IsShown(), "the window did not close")
     for k, v in pairs(saved) do _G[k] = v end
+    GetServerTime = realClock
     print("ok: achievements count past progress quietly, events, battlegrounds and the window")
+end
+
+do
+    -- A new client build archives the old measurements but keeps the player's
+    -- achievement progress and gold history.
+    local seed = { build = { version = "0.0.1", build = "1", toc = 1 }, snapshots = { { id = 1 } },
+        achievements = { ["Player-1-OLD"] = { done = { [6] = 123 } } },
+        wealth = { ["Player-1-OLD"] = { copper = 5, daily = { { day = 1, copper = 5 } } } } }
+    local _, d = run(nil, seed, true)
+    assert(d.achievements and d.achievements["Player-1-OLD"].done[6] == 123, "achievement progress was lost at a new build")
+    assert(d.wealth and d.wealth["Player-1-OLD"].daily[1].copper == 5, "gold history was lost at a new build")
+    local archived = d.history and d.history["0.0.1.1:1"]
+    assert(archived and archived.snapshots and not archived.achievements and not archived.wealth, "the archive kept a second copy")
+    print("ok: a new build keeps achievement progress and gold history")
+end
+
+do
+    -- The achievement window's layout: rows fit the scroll child, a second
+    -- click on an open root collapses it, a sub-category opens its root, and
+    -- an earned achievement lists every criterion as met.
+    local saved = { CreateFrame = CreateFrame, UnitGUID = UnitGUID, UnitLevel = UnitLevel }
+    UnitGUID = function(u) if u == "player" then return "Player-1-ACHUI" end return nil end
+    UnitLevel = function() return 30 end
+    local ns3 = run(nil, nil, true)
+    local A, UI = ns3.achievements, ns3.achievementUI
+    A.scan()
+    local width, scripts, shown, scrollChild = {}, {}, {}, nil
+    local function recorder()
+        return setmetatable({}, { __index = function(_, k)
+            if k == "SetSize" or k == "SetWidth" then return function(self, w) width[self] = w end end
+            if k == "SetScript" then return function(self, name, fn) scripts[self] = scripts[self] or {}; scripts[self][name] = fn end end
+            if k == "SetScrollChild" then return function(_, child) scrollChild = child end end
+            if k == "IsShown" then return function(self) return shown[self] == true end end
+            if k == "Show" then return function(self) shown[self] = true end end
+            if k == "Hide" then return function(self) shown[self] = false end end
+            if k == "SetShown" then return function(self, v) shown[self] = v and true or false end end
+            if k == "CreateTexture" or k == "CreateFontString" then return function() return recorder() end end
+            if k == "GetStringHeight" then return function() return 12 end end
+            return function() end
+        end })
+    end
+    CreateFrame = function() return recorder() end
+    local function named(name)
+        for k, a in pairs(ns3.ACHIEVEMENTS) do if a.name == name then return k end end
+        error("no achievement " .. name)
+    end
+    local function button(cat)
+        for _, b in ipairs(UI.frame.catButtons) do if b.cat == cat and shown[b] then return b end end
+    end
+    UI.toggle()
+    -- Rows are no wider than what the scroll frame shows.
+    local earned = named("Level 30")
+    UI.category = ns3.ACHIEVEMENTS[earned].cat
+    UI.refresh()
+    assert(scrollChild and width[scrollChild], "the scroll child has no width")
+    -- The 504 wide pane's scroll frame is inset 6 on the left and 26 on the right.
+    assert(width[scrollChild] <= 504 - 6 - 26, "the scroll child is wider than its scroll frame")
+    assert(#UI.frame.rows > 0, "the category drew no rows")
+    for _, row in ipairs(UI.frame.rows) do
+        assert(width[row] and width[row] <= width[scrollChild], "a row is wider than the scroll child")
+    end
+    -- A root with children opens on the first click and collapses on the second.
+    local root, sub
+    for _, c in ipairs(ns3.ACHIEVEMENT_CATEGORIES) do
+        if c.parent ~= -1 and not root then
+            for _, p in ipairs(ns3.ACHIEVEMENT_CATEGORIES) do
+                if p.id == c.parent and p.parent == -1 then root, sub = p.id, c.id end
+            end
+        end
+    end
+    assert(root, "no root category with children")
+    UI.toggle("summary")
+    local b = button(root)
+    scripts[b].OnClick(b)
+    assert(UI.openRoot == root and UI.category == root, "a root did not open")
+    assert(button(sub), "an open root did not show its children")
+    b = button(root)
+    scripts[b].OnClick(b)
+    assert(UI.openRoot == nil and not button(sub), "a second click did not collapse the root")
+    -- Opening a sub-category directly opens its root.
+    UI.toggle(sub)
+    assert(UI.openRoot == root and button(sub), "a sub-category opened without its root")
+    -- An earned achievement shows every criterion as met, whatever a live
+    -- reading says now.
+    local s = A.store()
+    assert(s, "no achievement store")
+    s.done[earned] = s.done[earned] or 1
+    local criterion = A.criterion
+    A.criterion = function() return 0, 1, false end
+    UI.category = ns3.ACHIEVEMENTS[earned].cat
+    UI.expanded = earned
+    UI.refresh()
+    A.criterion = criterion
+    local checked = 0
+    for _, row in ipairs(UI.frame.rows) do
+        if row.id == earned and shown[row] then
+            for _, line in ipairs(row.lines) do
+                if shown[line] then
+                    assert(shown[line.check], "an earned achievement showed an unmet criterion")
+                    checked = checked + 1
+                end
+            end
+        end
+    end
+    assert(checked == #ns3.ACHIEVEMENTS[earned].criteria, "the earned achievement did not list its criteria")
+    for k, v in pairs(saved) do _G[k] = v end
+    print("ok: the achievement window's rows fit, roots collapse, sub-categories open their root, earned criteria read met")
 end

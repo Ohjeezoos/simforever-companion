@@ -9,7 +9,11 @@ ns.achievementUI = UI
 
 local ART = "Interface\\AchievementFrame\\"
 local FILTERS = { "All", "Completed", "Incomplete" }
-local ROW_W, ROW_H = 480, 84
+-- The achievements pane, and the scroll frame inset 6 on the left and 26 on
+-- the right for its bar; a row is as wide as what the scroll frame shows.
+local PANE_W = 504
+local ROW_W, ROW_H = PANE_W - 6 - 26, 84
+local CATS_W = 175
 
 local function font(name, fallback)
 	return (_G[name] and name) or fallback
@@ -156,6 +160,7 @@ local function newRow(parent)
 	row.icon:SetPoint("TOPLEFT", 8, -9)
 	row.icon.bling = tex(row.icon, "BORDER", ART .. "UI-Achievement-Bling", 116, 116)
 	row.icon.bling:SetPoint("CENTER", -1, 1)
+	row.icon.bling:Hide()
 	row.icon.texture = tex(row.icon, "ARTWORK", nil, 50, 50)
 	row.icon.texture:SetPoint("CENTER", 0, 3)
 	row.icon.frame = tex(row.icon, "OVERLAY", ART .. "UI-Achievement-IconFrame", 72, 72, 0, 0.5625, 0, 0.5625)
@@ -174,11 +179,39 @@ local function newRow(parent)
 	row.bar = progressBar(row)
 	row.bar:SetPoint("TOP", row.desc, "BOTTOM", 0, -6)
 	row.lines = {}
-	row.highlight = tex(row, "HIGHLIGHT", "Interface\\PaperDollInfoFrame\\UI-Character-ReputationBar-Highlight")
-	row.highlight:SetPoint("TOPLEFT", 3, -3)
-	row.highlight:SetPoint("BOTTOMRIGHT", -3, 3)
-	row.highlight:SetBlendMode("ADD")
-	row.highlight:SetAlpha(0.25)
+	-- The hover outline: corners, edges and sides cut from the reputation bar
+	-- highlight, as the reference template does.
+	row.highlight = CreateFrame("Frame", nil, row)
+	row.highlight:SetAllPoints()
+	row.highlight:EnableMouse(false)
+	row.highlight:Hide()
+	local hlFile = "Interface\\PaperDollInfoFrame\\UI-Character-ReputationBar-Highlight"
+	local function hlPiece(w, l, r, t, b)
+		local p = tex(row.highlight, "OVERLAY", hlFile, w, w, l, r, t, b)
+		p:SetBlendMode("ADD")
+		return p
+	end
+	local tl = hlPiece(16, 0.06640625, 0, 0.4375, 0.65625)
+	tl:SetPoint("TOPLEFT", -1, 2)
+	local bl = hlPiece(16, 0.06640625, 0, 0.65625, 0.4375)
+	bl:SetPoint("BOTTOMLEFT", -1, -2)
+	local tr = hlPiece(16, 0, 0.06640625, 0.4375, 0.65625)
+	tr:SetPoint("TOPRIGHT", 1, 2)
+	local br = hlPiece(16, 0, 0.06640625, 0.65625, 0.4375)
+	br:SetPoint("BOTTOMRIGHT", 1, -2)
+	local function hlSpan(from, fromPoint, to, toPoint, l, r, t, bt)
+		local p = hlPiece(nil, l, r, t, bt)
+		p:SetPoint("TOPLEFT", from, fromPoint)
+		p:SetPoint("BOTTOMRIGHT", to, toPoint)
+	end
+	hlSpan(tl, "TOPRIGHT", tr, "BOTTOMLEFT", 0, 0.015, 0.4375, 0.65625)
+	hlSpan(bl, "TOPRIGHT", br, "BOTTOMLEFT", 0, 0.015, 0.65625, 0.4375)
+	hlSpan(tl, "BOTTOMLEFT", bl, "TOPRIGHT", 0.06640625, 0, 0.65625, 0.6)
+	hlSpan(tr, "BOTTOMLEFT", br, "TOPRIGHT", 0, 0.06640625, 0.65625, 0.6)
+	row:SetScript("OnEnter", function(self) self.highlight:Show() end)
+	row:SetScript("OnLeave", function(self)
+		if UI.expanded ~= self.id then self.highlight:Hide() end
+	end)
 	row:SetScript("OnClick", function(self)
 		UI.expanded = (UI.expanded ~= self.id) and self.id or nil
 		UI.refresh()
@@ -254,7 +287,7 @@ local function fill(row, id)
 		local columns = #crit > 4 and 2 or 1
 		for i, c in ipairs(crit) do
 			local line = criterionLine(row, i)
-			local _, _, met = A().criterion(c)
+			local met = when and true or select(3, A().criterion(c))
 			local col = (i - 1) % columns
 			local r = math.floor((i - 1) / columns)
 			line:ClearAllPoints()
@@ -267,6 +300,11 @@ local function fill(row, id)
 		height = math.max(ROW_H, 60 + row.desc:GetStringHeight() + math.ceil(#crit / columns) * 16 + 10)
 	end
 	row:SetHeight(height)
+	-- The parchment is cut from the bottom of its texture and the glow from
+	-- the top, each as tall as the row, as the reference does.
+	row.bg:SetTexCoord(0, 1, math.max(0, 1 - height / 256), 1)
+	row.glow:SetTexCoord(0, 1, 0, (height == ROW_H and height or height + 5) / 128)
+	row.highlight:SetShown(UI.expanded == id)
 	return height
 end
 
@@ -275,6 +313,7 @@ local function categoryButton(parent)
 	b:SetSize(158, 24)
 	b.bg = tex(b, "BACKGROUND", ART .. "UI-Achievement-Category-Background", 170, 32, 0, 0.6640625, 0, 1)
 	b.bg:SetPoint("TOPLEFT")
+	b.bg:SetPoint("TOPRIGHT")
 	b.label = b:CreateFontString(nil, "ARTWORK", font("GameFontNormalLeftBottom", "GameFontNormal"))
 	b.label:SetPoint("BOTTOMLEFT", 16, 4)
 	b.label:SetPoint("TOPRIGHT", -8, -4)
@@ -287,8 +326,16 @@ local function categoryButton(parent)
 	hl:SetPoint("BOTTOMRIGHT", -1, -7)
 	b.hl = hl
 	b:SetScript("OnClick", function(self)
+		-- A root opens and closes its children; a second click on the open,
+		-- selected root collapses it. Summary closes every root.
+		if self.root then
+			if self.cat == "summary" or (UI.category == self.cat and UI.openRoot == self.cat) then
+				UI.openRoot = nil
+			else
+				UI.openRoot = self.cat
+			end
+		end
 		UI.category = self.cat
-		if self.root then UI.openRoot = (UI.openRoot == self.cat and self.cat ~= "summary") and UI.openRoot or self.cat end
 		UI.expanded = nil
 		UI.refresh()
 	end)
@@ -315,6 +362,63 @@ local function summaryBar(parent, w)
 	bar.text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	bar.text:SetPoint("RIGHT", -5, 3)
 	return bar
+end
+
+-- The filter, placed and drawn like the reference's dropdown in the header
+-- inset: the current choice and an arrow that opens a short list.
+local function filterDropDown(f, header)
+	local dd = CreateFrame("Frame", nil, f)
+	dd:SetSize(110, 32)
+	dd:SetPoint("TOPRIGHT", -98, 10)
+	dd:SetFrameLevel((header:GetFrameLevel() or 0) + 2)
+	dd.text = dd:CreateFontString(nil, "OVERLAY", font("GameFontHighlightSmall", "GameFontNormalSmall"))
+	dd.text:SetHeight(32)
+	dd.text:SetJustifyH("LEFT")
+	dd.text:SetPoint("LEFT", 0, 4)
+	local arrow = CreateFrame("Button", nil, dd)
+	arrow:SetSize(24, 24)
+	arrow:SetPoint("TOPRIGHT")
+	arrow:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
+	arrow:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Down")
+	arrow:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+	local list = CreateFrame("Frame", nil, dd, backdropTemplate())
+	list:SetSize(120, 16 * #FILTERS + 22)
+	list:SetPoint("TOPLEFT", dd, "BOTTOMLEFT", -8, 8)
+	list:SetFrameStrata("FULLSCREEN_DIALOG")
+	list:EnableMouse(true)
+	if list.SetBackdrop then
+		list:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+			edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 16,
+			insets = { left = 5, right = 5, top = 5, bottom = 5 } })
+		list:SetBackdropColor(0, 0, 0, 0.9)
+	end
+	list:Hide()
+	dd.list, dd.choices = list, {}
+	for i, name in ipairs(FILTERS) do
+		local b = CreateFrame("Button", nil, list)
+		b:SetSize(100, 16)
+		b:SetPoint("TOPLEFT", 11, -11 - (i - 1) * 16)
+		b.check = tex(b, "ARTWORK", "Interface\\Buttons\\UI-CheckBox-Check", 16, 16)
+		b.check:SetPoint("LEFT")
+		b.label = b:CreateFontString(nil, "OVERLAY", font("GameFontHighlightSmall", "GameFontNormalSmall"))
+		b.label:SetPoint("LEFT", 18, 0)
+		b.label:SetText(name)
+		b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+		b:SetScript("OnClick", function()
+			list:Hide()
+			UI.filter = name
+			UI.refresh()
+		end)
+		b.filter = name
+		dd.choices[i] = b
+	end
+	arrow:SetScript("OnClick", function()
+		if list:IsShown() then list:Hide() return end
+		for _, b in ipairs(dd.choices) do b.check:SetShown(b.filter == UI.filter) end
+		list:Show()
+	end)
+	dd:SetScript("OnHide", function() list:Hide() end)
+	return dd
 end
 
 local function build()
@@ -360,28 +464,25 @@ local function build()
 	local hl = tex(header, "BACKGROUND", ART .. "UI-Achievement-Header", 512, 106, 0, 1, 0, 0.4140625)
 	hl:SetPoint("BOTTOMLEFT")
 	local hr = tex(header, "BACKGROUND", ART .. "UI-Achievement-Header", 215, 100, 0, 0.419921875, 0.4140625, 0.8046875)
-	hr:SetPoint("BOTTOMLEFT", hl, "BOTTOMRIGHT")
+	hr:SetPoint("BOTTOMLEFT", hl, "BOTTOMRIGHT", 0, -6)
 	local border = tex(header, "BORDER", ART .. "UI-Achievement-Header", 133, 39, 0.419921875, 0.6796875, 0.4140625, 0.56640625)
-	border:SetPoint("BOTTOM", header, "BOTTOM")
+	border:SetPoint("BOTTOM", header, "BOTTOM", 20, 16)
 	local title = header:CreateFontString(nil, "BORDER", "GameFontNormal")
-	title:SetPoint("BOTTOM", border, "TOP", 0, -2)
+	title:SetSize(200, 12)
+	title:SetPoint("TOP", border, "TOP", 0, 7)
 	title:SetText("Simforever Achievements")
 	f.points = header:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-	f.points:SetPoint("CENTER", border, "CENTER", -8, -1)
+	f.points:SetHeight(12)
+	f.points:SetPoint("TOP", border, "TOP", 0, -13)
 	local shield = tex(header, "ARTWORK", ART .. "UI-Achievement-TinyShield", 20, 20, 0, 0.625, 0, 0.625)
-	shield:SetPoint("LEFT", f.points, "RIGHT", 2, 0)
+	shield:SetPoint("LEFT", f.points, "RIGHT", 3, -1)
+	-- The inset the filter sits in, on the right of the header.
+	f.filterInset = tex(header, "BORDER", ART .. "UI-Achievement-RightDDLInset", 128, 32)
+	f.filterInset:SetPoint("TOPRIGHT", -76, -56)
 
 	local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
 	close:SetPoint("TOPRIGHT", 2, 2)
-	f.filter = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-	f.filter:SetSize(110, 20)
-	f.filter:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", -40, -36)
-	f.filter:SetScript("OnClick", function()
-		local i = 1
-		for k, v in ipairs(FILTERS) do if v == UI.filter then i = k end end
-		UI.filter = FILTERS[i % #FILTERS + 1]
-		UI.refresh()
-	end)
+	f.filter = filterDropDown(f, header)
 
 	-- Categories on the left.
 	local parch = tex(f, "ARTWORK", ART .. "UI-Achievement-Parchment")
@@ -389,7 +490,7 @@ local function build()
 	parch:SetPoint("TOPLEFT", 25, -23)
 	parch:SetPoint("BOTTOMLEFT", 25, 23)
 	local cats = CreateFrame("Frame", nil, f, backdropTemplate())
-	cats:SetWidth(175)
+	cats:SetWidth(CATS_W)
 	cats:SetPoint("TOPLEFT", 21, -19)
 	cats:SetPoint("BOTTOMLEFT", 21, 20)
 	if cats.SetBackdrop then
@@ -402,7 +503,7 @@ local function build()
 
 	-- Achievements on the right.
 	local pane = CreateFrame("Frame", nil, f, backdropTemplate())
-	pane:SetSize(504, 440)
+	pane:SetSize(PANE_W, 440)
 	pane:SetPoint("TOPLEFT", cats, "TOPRIGHT", 22, 0)
 	pane:SetPoint("BOTTOM", cats, "BOTTOM")
 	local paneBg = tex(pane, "BACKGROUND", ART .. "UI-Achievement-AchievementBackground")
@@ -463,8 +564,29 @@ local function build()
 	return f
 end
 
+local function categoryInfo(id)
+	for _, c in ipairs(ns.ACHIEVEMENT_CATEGORIES or {}) do
+		if c.id == id then return c end
+	end
+end
+
+-- The top-level category a category sits under, or nil for a root.
+local function rootOf(id)
+	local c, root = categoryInfo(id), nil
+	local guard = 0
+	while c and c.parent and c.parent ~= -1 and guard < 16 do
+		root = c.parent
+		c = categoryInfo(c.parent)
+		guard = guard + 1
+	end
+	return root
+end
+
 local function layoutCategories(f)
 	for _, b in ipairs(f.catButtons) do b:Hide() end
+	-- The selected category's root stays open so its button is visible.
+	local root = UI.category ~= "summary" and rootOf(UI.category)
+	if root then UI.openRoot = root end
 	local entries = { { cat = "summary", name = "Summary", root = true } }
 	for _, c in ipairs(children(-1)) do
 		entries[#entries + 1] = { cat = c.id, name = c.name, root = true }
@@ -477,8 +599,17 @@ local function layoutCategories(f)
 		f.catButtons[i] = b
 		b.cat, b.root = e.cat, e.root
 		b:ClearAllPoints()
-		b:SetPoint("TOPLEFT", f.cats, "TOPLEFT", e.sub and 18 or 8, -8 - (i - 1) * 24)
-		b:SetWidth(e.sub and 148 or 158)
+		b:SetPoint("TOP", f.cats, "TOP", 0, -5 - (i - 1) * 24)
+		if e.sub then
+			b:SetWidth(CATS_W - 25)
+			b.label:SetFontObject(font("GameFontHighlight", "GameFontNormal"))
+			b.bg:SetVertexColor(0.6, 0.6, 0.6)
+		else
+			b:SetWidth(CATS_W - 10)
+			b.label:SetFontObject(font("GameFontNormal", "GameFontHighlight"))
+			b.bg:SetVertexColor(1, 1, 1)
+		end
+		b.label:SetJustifyH("LEFT")
 		b.label:SetText(e.name)
 		if UI.category == e.cat then b:LockHighlight() else b:UnlockHighlight() end
 		b:Show()
@@ -533,23 +664,26 @@ function UI.refresh()
 	UI.filter = UI.filter or "All"
 	UI.category = UI.category or "summary"
 	f.points:SetText(A().points())
-	f.filter:SetText("Show: " .. UI.filter)
+	f.filter.text:SetText(UI.filter)
 	layoutCategories(f)
 	if UI.category == "summary" then
 		f.scroll:Hide()
 		f.summary:Show()
 		f.filter:Hide()
+		f.filterInset:Hide()
 		layoutSummary(f)
 		return
 	end
 	f.summary:Hide()
 	f.scroll:Show()
 	f.filter:Show()
+	f.filterInset:Show()
 	for _, row in ipairs(f.rows) do row:Hide() end
 	local y = 0
 	for i, id in ipairs(shown(UI.category, UI.filter)) do
 		local row = f.rows[i] or newRow(f.list)
 		f.rows[i] = row
+		row:SetWidth(ROW_W)
 		row:ClearAllPoints()
 		row:SetPoint("TOPLEFT", f.list, "TOPLEFT", 0, -y)
 		y = y + fill(row, id) + 2
@@ -563,6 +697,7 @@ function UI.toggle(category)
 	UI.frame = UI.frame or build()
 	if category then
 		UI.category = category
+		UI.openRoot = rootOf(category) or (category ~= "summary" and category) or nil
 	end
 	if UI.frame:IsShown() and not category then
 		UI.frame:Hide()

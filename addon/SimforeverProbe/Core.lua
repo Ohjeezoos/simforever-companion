@@ -1,7 +1,7 @@
 -- SavedVariables initialization, build history and bounded record retention.
 local ADDON, ns = ...
 
-ns.VERSION = "0.44.0"
+ns.VERSION = "0.45.0"
 ns.MAX_EVENTS = 20000
 ns.MAX_SNAPSHOTS = 600
 
@@ -155,8 +155,14 @@ f:SetScript("OnEvent", function(_, event, arg1)
 			and (previous.version ~= build.version or previous.build ~= build.build or previous.toc ~= build.toc) then
 			local history = SimforeverProbeDB.history or {}
 			SimforeverProbeDB.history = nil
+			-- The player's own progress is not a measurement of the old build: it
+			-- moves on with them.
+			local carried = {}
+			for _, key in ipairs({ "achievements", "wealth" }) do
+				carried[key], SimforeverProbeDB[key] = SimforeverProbeDB[key], nil
+			end
 			history[previous.version .. "." .. previous.build .. ":" .. tostring(previous.toc)] = SimforeverProbeDB
-			SimforeverProbeDB = { history = history }
+			SimforeverProbeDB = { history = history, achievements = carried.achievements, wealth = carried.wealth }
 		end
 		for k, v in pairs(defaults) do
 			if SimforeverProbeDB[k] == nil then

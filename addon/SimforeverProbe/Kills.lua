@@ -39,7 +39,9 @@ end
 local function shoot(who)
 	local s = settings()
 	if not s.killScreenshots or inBattle() then return end
-	local now = GetServerTime()
+	-- The PC's clock, which names the screenshot file and stamps the combat log.
+	local now = (type(time) == "function" and time()) or GetServerTime()
+	who = who and who:gsub("%-.*", "") or nil
 	if last.at and now - last.at <= SAME_KILL and (not who or not last.who or last.who == who) then return end
 	last.at, last.who = now, who
 	Screenshot()
@@ -65,9 +67,12 @@ f:SetScript("OnEvent", function(_, event, a1)
 		end
 		if AWARD and message:match(AWARD) then return shoot(nil) end
 	elseif event == "UNIT_HEALTH" and a1 and (a1 == "target" or a1 == "focus" or a1:match("^nameplate%d+$")) then
-		if UnitIsPlayer(a1) and UnitCanAttack("player", a1) and UnitIsDeadOrGhost(a1)
-			and UnitAffectingCombat("player") then
-			shoot((UnitName(a1)))
+		-- Read through ns.api: in combat a hidden value must not raise an error.
+		if ns.api("UnitIsPlayer", a1) == true and ns.api("UnitCanAttack", "player", a1) == true
+			and ns.api("UnitIsDeadOrGhost", a1) == true and ns.api("UnitIsFeignDeath", a1) ~= true
+			and ns.api("UnitAffectingCombat", "player") == true then
+			local name = ns.api("UnitName", a1)
+			if type(name) == "string" then shoot(name) end
 		end
 	end
 end)
