@@ -186,7 +186,7 @@ local function run(during, seed, passive)
 	events, frames, ns, SimforeverProbeDB, asked, gameMessages = {}, {}, {}, seed, {}, {}
 	resetPopup()
 	logging, cvars, loggingCalls = false, {}, 0
-	for _, file in ipairs({ "Secret.lua", "Core.lua", "Stats.lua", "ItemIDs.lua", "Items.lua", "Collection.lua", "Combat.lua", "Kills.lua", "Battlegrounds.lua", "Export.lua" }) do
+	for _, file in ipairs({ "Secret.lua", "Core.lua", "Stats.lua", "ItemIDs.lua", "Items.lua", "Collection.lua", "Combat.lua", "Kills.lua", "Battlegrounds.lua", "Wealth.lua", "Export.lua" }) do
 		assert(loadfile("SimforeverProbe/" .. file))(ADDON, ns)
 	end
 	fire("ADDON_LOADED", ADDON)
@@ -1091,5 +1091,28 @@ do
         GetBattlefieldStatData, GetBattlefieldStatInfo, RequestBattlefieldScoreData, GetBattlefieldInstanceRunTime,
         UnitFactionGroup, GetNumGroupMembers = table.unpack(saved, 1, 12)
     print("ok: battleground results are kept once per match, with the winner, both scoreboards and objectives")
+end
+
+do
+    -- Wealth: the character's gold at login and on each change, one reading a day.
+    local saved = { GetMoney, GetServerTime, UnitGUID }
+    local copper, now = 12345, 86400 * 20000 + 100
+    GetMoney = function() return copper end
+    GetServerTime = function() return now end
+    local baseGUID = UnitGUID
+    UnitGUID = function(u) if u == "player" then return "Player-1-WEALTH" end return baseGUID(u) end
+    local _, d = run(nil, nil, true)
+    fire("PLAYER_ENTERING_WORLD")
+    local w = d.wealth and d.wealth["Player-1-WEALTH"]
+    assert(w and w.copper == 12345 and #w.daily == 1, "the gold at login was not kept")
+    copper = 99999
+    fire("PLAYER_MONEY")
+    assert(w.copper == 99999 and #w.daily == 1 and w.daily[1].copper == 99999, "a change on the same day was not kept in place")
+    now = now + 86400
+    copper = 5
+    fire("PLAYER_MONEY")
+    assert(#w.daily == 2 and w.daily[2].copper == 5 and w.daily[1].copper == 99999, "a new day was not kept apart")
+    GetMoney, GetServerTime, UnitGUID = table.unpack(saved, 1, 3)
+    print("ok: gold is kept at login and on each change, one reading a day")
 end
 

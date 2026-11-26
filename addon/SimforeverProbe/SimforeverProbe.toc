@@ -2,7 +2,7 @@
 ## Title: Simforever Probe
 ## Notes: Automatic combat logging and character data collection for WoW Forever.
 ## Author: simforever
-## Version: 0.40.0
+## Version: 0.41.0
 ## SavedVariables: SimforeverProbeDB, SimforeverProbeSettings
 ## X-License: MIT
 ## X-Website: https://forever.howtoguides.online
@@ -16,4 +16,5 @@ Collection.lua
 Combat.lua
 Kills.lua
 Battlegrounds.lua
+Wealth.lua
 Export.lua
