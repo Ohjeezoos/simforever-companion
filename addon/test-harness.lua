@@ -186,7 +186,7 @@ local function run(during, seed, passive)
 	events, frames, ns, SimforeverProbeDB, asked, gameMessages = {}, {}, {}, seed, {}, {}
 	resetPopup()
 	logging, cvars, loggingCalls = false, {}, 0
-	for _, file in ipairs({ "Secret.lua", "Core.lua", "Stats.lua", "ItemIDs.lua", "Items.lua", "Collection.lua", "Combat.lua", "Kills.lua", "Export.lua" }) do
+	for _, file in ipairs({ "Secret.lua", "Core.lua", "Stats.lua", "ItemIDs.lua", "Items.lua", "Collection.lua", "Combat.lua", "Kills.lua", "Battlegrounds.lua", "Export.lua" }) do
 		assert(loadfile("SimforeverProbe/" .. file))(ADDON, ns)
 	end
 	fire("ADDON_LOADED", ADDON)
@@ -1030,3 +1030,66 @@ do
     COMBATLOG_HONORGAIN, Screenshot, IsInInstance, GetServerTime = table.unpack(saved, 1, 4)
     print("ok: kill screenshots are off until turned on, one per kill, none in battlegrounds, moments kept")
 end
+
+do
+    -- Battleground results: nothing before a winner, one record per match,
+    -- the newer scoreboard (with GUIDs) or the older one, and none outside.
+    local saved = { GetInstanceInfo, GetBattlefieldWinner, GetNumBattlefieldScores, GetBattlefieldScore,
+        C_PvP, GetNumBattlefieldStats, GetBattlefieldStatData, GetBattlefieldStatInfo, RequestBattlefieldScoreData,
+        GetBattlefieldInstanceRunTime, UnitFactionGroup, GetNumGroupMembers }
+    local inside, winner, rows = true, nil, {
+        { "Tinman Forever", 3, 7, 1, 120, 1, 0, "Human", "Mage", "MAGE", 4200, 300 },
+        { "Ohjeez Urdead", 5, 9, 2, 140, 0, 0, "Orc", "Rogue", "ROGUE", 6100, 0 } }
+    GetInstanceInfo = function() if inside then return "Warsong Gulch", "pvp", 0, "", 10, 0, false, 489 end return "Durotar", "none", 0, "", 0, 0, false, 1 end
+    GetBattlefieldWinner = function() return winner end
+    GetNumBattlefieldScores = function() return #rows end
+    GetBattlefieldScore = function(i) return table.unpack(rows[i], 1, 12) end
+    GetNumBattlefieldStats = function() return 2 end
+    GetBattlefieldStatData = function(i, s) return i * 10 + s end
+    GetBattlefieldStatInfo = function(s) return s == 1 and "Flag Captures" or "Flag Returns" end
+    local requested = 0
+    RequestBattlefieldScoreData = function() requested = requested + 1 end
+    GetBattlefieldInstanceRunTime = function() return 900000 end
+    UnitFactionGroup = function() return "Horde", "Horde" end
+    GetNumGroupMembers = function() return 3 end
+    C_PvP = nil
+    local _, d = run(nil, nil, true)
+    fire("PLAYER_ENTERING_WORLD")
+    fire("UPDATE_BATTLEFIELD_SCORE")
+    assert(not d.battlegrounds or #d.battlegrounds == 0, "a match was recorded before it had a winner")
+    winner = 0
+    fire("UPDATE_BATTLEFIELD_STATUS")
+    assert(requested == 1, "the final scoreboard was not asked for")
+    fire("UPDATE_BATTLEFIELD_SCORE")
+    fire("UPDATE_BATTLEFIELD_SCORE")
+    assert(#d.battlegrounds == 1, "one match was recorded " .. #(d.battlegrounds or {}) .. " times")
+    local m = d.battlegrounds[1]
+    assert(m.map == 489 and m.winner == 0 and m.faction == "Horde" and m.homeGroup == 3 and m.runMs == 900000,
+        "the match's map, winner, side or group was not kept")
+    assert(#m.scores == 2 and m.scores[2].name == "Ohjeez Urdead" and m.scores[2].kb == 5 and m.scores[2].damage == 6100,
+        "a scoreboard row was misread")
+    assert(m.statNames[1] == "Flag Captures" and m.scores[1].stats[2].value == 12, "objective stats were not kept")
+    -- The newer call, which names each player's GUID.
+    C_PvP = { GetScoreInfo = function(i) return { name = rows[i][1], guid = "Player-1-0000000" .. i, killingBlows = 1,
+        honorableKills = 2, deaths = 0, honorGained = 9, faction = 1, raceName = "Human", classToken = "MAGE",
+        damageDone = 50, healingDone = 5, stats = { { pvpStatID = 7, pvpStatValue = 2, name = "Bases Assaulted" } } } end }
+    inside = false
+    fire("PLAYER_ENTERING_WORLD")
+    winner = nil
+    inside = true
+    fire("PLAYER_ENTERING_WORLD")
+    winner = 1
+    fire("UPDATE_BATTLEFIELD_SCORE")
+    assert(#d.battlegrounds == 2 and d.battlegrounds[2].scores[1].guid == "Player-1-00000001"
+        and d.battlegrounds[2].scores[1].stats[1].name == "Bases Assaulted", "the newer scoreboard was not read")
+    -- Outside a battleground nothing is kept.
+    inside = false
+    fire("PLAYER_ENTERING_WORLD")
+    fire("UPDATE_BATTLEFIELD_SCORE")
+    assert(#d.battlegrounds == 2, "a score update outside a battleground was recorded")
+    GetInstanceInfo, GetBattlefieldWinner, GetNumBattlefieldScores, GetBattlefieldScore, C_PvP, GetNumBattlefieldStats,
+        GetBattlefieldStatData, GetBattlefieldStatInfo, RequestBattlefieldScoreData, GetBattlefieldInstanceRunTime,
+        UnitFactionGroup, GetNumGroupMembers = table.unpack(saved, 1, 12)
+    print("ok: battleground results are kept once per match, with the winner, both scoreboards and objectives")
+end
+

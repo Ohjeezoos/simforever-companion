@@ -1,3 +1,8 @@
+# 0.51.0
+
+- Bundles Simforever Probe 0.40.0, which keeps each battleground's final
+  scoreboard and winner for the upcoming battleground ladder.
+
 # 0.50.0
 
 - Kill screenshots for your world PvP kill page. With your account linked and

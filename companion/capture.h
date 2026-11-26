@@ -646,7 +646,7 @@ static int capture_ack_path(CaptureCollector *c, const char *name, const char *u
 static const char capture_notice[] =
     "Share complete Simforever recordings?\n\n"
     "This includes your character's measurements, game/addon versions, item readings, loot sources, "
-    "and the group members or inspected players recorded by the addon, including names and gear. "
+    "and the group members, inspected players and battleground scoreboards recorded by the addon, including names and gear. "
     "The original addon recording is sent, compressed.\n\n"
     "This is additional to the existing measurement and combat-log uploads. "
     "Declining keeps complete recordings on this computer. The existing uploader keeps its own settings.\n\n"
