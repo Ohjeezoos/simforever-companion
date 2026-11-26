@@ -186,7 +186,7 @@ local function run(during, seed, passive)
 	events, frames, ns, SimforeverProbeDB, asked, gameMessages = {}, {}, {}, seed, {}, {}
 	resetPopup()
 	logging, cvars, loggingCalls = false, {}, 0
-	for _, file in ipairs({ "Secret.lua", "Core.lua", "Stats.lua", "ItemIDs.lua", "Items.lua", "Collection.lua", "Combat.lua", "Kills.lua", "Battlegrounds.lua", "Wealth.lua", "Export.lua" }) do
+	for _, file in ipairs({ "Secret.lua", "Core.lua", "Stats.lua", "ItemIDs.lua", "Items.lua", "Collection.lua", "Combat.lua", "Kills.lua", "Battlegrounds.lua", "Wealth.lua", "Titles.lua", "Export.lua" }) do
 		assert(loadfile("SimforeverProbe/" .. file))(ADDON, ns)
 	end
 	fire("ADDON_LOADED", ADDON)
@@ -1114,5 +1114,25 @@ do
     assert(#w.daily == 2 and w.daily[2].copper == 5 and w.daily[1].copper == 99999, "a new day was not kept apart")
     GetMoney, GetServerTime, UnitGUID = table.unpack(saved, 1, 3)
     print("ok: gold is kept at login and on each change, one reading a day")
+end
+
+do
+    -- Titles: the known ones counted and named; a client without the functions records nothing.
+    local saved = { GetNumTitles, IsTitleKnown, GetTitleName, UnitGUID }
+    local baseGUID = UnitGUID
+    UnitGUID = function(u) if u == "player" then return "Player-1-TITLES" end return baseGUID(u) end
+    GetNumTitles, IsTitleKnown, GetTitleName = nil, nil, nil
+    local _, d = run(nil, nil, true)
+    fire("PLAYER_ENTERING_WORLD")
+    assert(not (d.titles and d.titles["Player-1-TITLES"]), "titles were recorded without the title functions")
+    GetNumTitles = function() return 4 end
+    IsTitleKnown = function(i) return i == 2 or i == 4 end
+    GetTitleName = function(i) return ({ "Private ", "Scout ", "Grunt ", " the Explorer" })[i] end
+    local _, d2 = run(nil, nil, true)
+    fire("PLAYER_ENTERING_WORLD")
+    local t = d2.titles and d2.titles["Player-1-TITLES"]
+    assert(t and t.known == 2 and t.names[1] == "Scout " and t.names[2] == " the Explorer", "known titles were not kept")
+    GetNumTitles, IsTitleKnown, GetTitleName, UnitGUID = table.unpack(saved, 1, 4)
+    print("ok: known titles are counted, and nothing is kept without the title functions")
 end
 
