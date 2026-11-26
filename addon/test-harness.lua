@@ -186,7 +186,7 @@ local function run(during, seed, passive)
 	events, frames, ns, SimforeverProbeDB, asked, gameMessages = {}, {}, {}, seed, {}, {}
 	resetPopup()
 	logging, cvars, loggingCalls = false, {}, 0
-	for _, file in ipairs({ "Secret.lua", "Core.lua", "Stats.lua", "ItemIDs.lua", "Items.lua", "Collection.lua", "Combat.lua", "Kills.lua", "Battlegrounds.lua", "Wealth.lua", "Titles.lua", "Export.lua" }) do
+	for _, file in ipairs({ "Secret.lua", "Core.lua", "Stats.lua", "ItemIDs.lua", "Items.lua", "Collection.lua", "Combat.lua", "Kills.lua", "Battlegrounds.lua", "Wealth.lua", "Titles.lua", "Transmog.lua", "Export.lua" }) do
 		assert(loadfile("SimforeverProbe/" .. file))(ADDON, ns)
 	end
 	fire("ADDON_LOADED", ADDON)
@@ -1134,5 +1134,32 @@ do
     assert(t and t.known == 2 and t.names[1] == "Scout " and t.names[2] == " the Explorer", "known titles were not kept")
     GetNumTitles, IsTitleKnown, GetTitleName, UnitGUID = table.unpack(saved, 1, 4)
     print("ok: known titles are counted, and nothing is kept without the title functions")
+end
+
+do
+    -- Transmog: the game's collected and total appearances per category, and sets;
+    -- nothing without the functions.
+    local saved = { C_TransmogCollection, C_TransmogSets, UnitGUID }
+    local baseGUID = UnitGUID
+    UnitGUID = function(u) if u == "player" then return "Player-1-TMOG" end return baseGUID(u) end
+    C_TransmogCollection, C_TransmogSets = nil, nil
+    local _, d = run(nil, nil, true)
+    fire("PLAYER_ENTERING_WORLD")
+    assert(not (d.transmog and d.transmog["Player-1-TMOG"]), "transmog was recorded without the functions")
+    local names = { [1] = "Head", [2] = "Shoulder", [12] = "Wands" }
+    C_TransmogCollection = {
+        GetCategoryInfo = function(id) return names[id] end,
+        GetCategoryCollectedCount = function(id) return ({ [1] = 10, [2] = 4, [12] = 1 })[id] end,
+        GetCategoryTotal = function(id) return ({ [1] = 100, [2] = 80, [12] = 20 })[id] end,
+    }
+    C_TransmogSets = { GetBaseSetsCounts = function() return 2, 50 end }
+    local _, d2 = run(nil, nil, true)
+    fire("PLAYER_ENTERING_WORLD")
+    local t = d2.transmog and d2.transmog["Player-1-TMOG"]
+    assert(t and t.appearances == 15 and t.total == 200 and #t.categories == 3, "appearances were not counted")
+    assert(t.categories[3].name == "Wands" and t.categories[3].collected == 1, "a category was not kept")
+    assert(t.sets == 2 and t.setsTotal == 50, "sets were not kept")
+    C_TransmogCollection, C_TransmogSets, UnitGUID = table.unpack(saved, 1, 3)
+    print("ok: transmog appearances and sets are counted, and nothing is kept without the functions")
 end
 
