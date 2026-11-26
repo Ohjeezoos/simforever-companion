@@ -157,6 +157,12 @@ SlashCmdList.SIMFOREVER = function(msg)
 		showText(ns.toJSON(db), "Simforever export, press Ctrl+C to copy")
 	elseif msg == "ratings" then
 		showText(ns.toJSON({ character = db.character, ratings = db.ratings, snapshots = db.snapshots }), "Rating readings, press Ctrl+C to copy")
+	elseif msg == "screenshots on" or msg == "screenshots off" then
+		local on = ns.killScreenshots(msg == "screenshots on")
+		ns.log(on and "kill screenshots on: a world PvP kill takes one, for your kill page."
+			or "kill screenshots off.")
+	elseif msg == "screenshots" then
+		ns.log(("kill screenshots %s. /sfp screenshots on or off."):format(ns.killScreenshots() and "on" or "off"))
 	elseif msg == "on" then
 		db.recording = true
 		ns.log("combat recording on.")

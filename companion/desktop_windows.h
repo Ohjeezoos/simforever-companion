@@ -8,6 +8,7 @@
 #include "discovery.h"
 #include "webview_windows.h"
 #include "sync_windows.h"
+#include "kills.h"
 #include "contributor_windows.h"
 #ifdef SF_DESKTOP_TEST
 #define SF_DESKTOP_CLASS L"SimforeverCompanionDesktopTest"
@@ -437,7 +438,10 @@ static DWORD WINAPI desktop_sync_thread(void *context) {
             if (GetTickCount64() >= contributions.next_poll) {
                 long status = 0; cJSON *account = contributor_request("device/status", secret, NULL, 0, &status);
                 const char *linked = capture_text(account, "status");
-                if (status == 200 && linked && !strcmp(linked, "linked")) desktop_account_post(d, account, 2);
+                if (status == 200 && linked && !strcmp(linked, "linked")) {
+                    contributions.share_kills = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(account, "shareKills"));
+                    desktop_account_post(d, account, 2);
+                }
                 else { cJSON_Delete(account); if (status == 401) { cJSON *notice = cJSON_CreateObject(); cJSON_AddStringToObject(notice, "status", "Account link expired or was revoked. Link again to resume credited uploads."); desktop_account_post(d, notice, 3); } }
                 contributions.next_poll = GetTickCount64() + 60000;
             }
@@ -446,6 +450,7 @@ static DWORD WINAPI desktop_sync_thread(void *context) {
                 int logs = contributor_logs(&contributions, d->config, d->game, secret, NULL, NULL);
                 state = sync_with_logs(state, logs, contributions.waiting);
             }
+            contributor_screens(&contributions, d->config, d->game, secret);
             cJSON_Delete(prefs);
             SecureZeroMemory(secret, sizeof(secret));
         } else if (!d->linked) {
@@ -585,6 +590,8 @@ static void desktop_page_message(void *context, const char *message) {
     }
     if (!strcmp(message, "close")) { desktop_hide(d); return; }
     if (!strcmp(message, "link-account")) { desktop_link_account(d); return; }
+    /* The public kill pages, where the player's own page is listed once it is on. */
+    if (!strcmp(message, "kill-page")) { wchar_t *url = wide(SF_ORIGIN "/kills/"); if (url) { ShellExecuteW(d->window, L"open", url, NULL, NULL, SW_SHOWNORMAL); free(url); } return; }
     if (!strcmp(message, "browse")) { if (!d->busy && !d->installed) desktop_browse(d); return; }
     if (!strcmp(message, "deep")) { desktop_search(d, 2); return; }
     if (!strcmp(message, "cancel")) { SetEvent(d->scan_cancel); if (d->scan) CancelSynchronousIo(d->scan); return; }

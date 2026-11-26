@@ -186,7 +186,7 @@ local function run(during, seed, passive)
 	events, frames, ns, SimforeverProbeDB, asked, gameMessages = {}, {}, {}, seed, {}, {}
 	resetPopup()
 	logging, cvars, loggingCalls = false, {}, 0
-	for _, file in ipairs({ "Secret.lua", "Core.lua", "Stats.lua", "ItemIDs.lua", "Items.lua", "Collection.lua", "Combat.lua", "Export.lua" }) do
+	for _, file in ipairs({ "Secret.lua", "Core.lua", "Stats.lua", "ItemIDs.lua", "Items.lua", "Collection.lua", "Combat.lua", "Kills.lua", "Export.lua" }) do
 		assert(loadfile("SimforeverProbe/" .. file))(ADDON, ns)
 	end
 	fire("ADDON_LOADED", ADDON)
@@ -993,4 +993,40 @@ do
     hooksecurefunc, NotifyInspect, ClearInspectPlayer, CanInspect, UnitIsVisible,
         UnitIsPlayer, GetInventoryItemLink, GetTime, InspectFrame, GetServerTime = table.unpack(old, 1, 10)
     print("ok: inspects wait for the player's own, clear only their own, and repeat a character only every five minutes")
+end
+
+do
+    -- Kill screenshots: off until the player turns them on, one per kill,
+    -- none in a battleground, and each kept by its moment for the companion.
+    local saved = { COMBATLOG_HONORGAIN, Screenshot, IsInInstance, GetServerTime }
+    COMBATLOG_HONORGAIN = "%s dies, honorable kill Rank: %s (Estimated Honor Points: %d)"
+    local shots, kind, now = 0, "none", 1000
+    Screenshot = function() shots = shots + 1 end
+    IsInInstance = function() return kind ~= "none", kind end
+    GetServerTime = function() return now end
+    SimforeverProbeSettings = nil
+    run(nil, nil, true)
+    local kill = function(who) fire("CHAT_MSG_COMBAT_HONOR_GAIN", who .. " dies, honorable kill Rank: Private (Estimated Honor Points: 12)") end
+    kill("Tinman")
+    assert(shots == 0, "a kill screenshot was taken while they are off")
+    SlashCmdList.SIMFOREVER("screenshots on")
+    kill("Tinman")
+    assert(shots == 1 and SimforeverProbeSettings.killShots[1] == 1000, "a kill took no screenshot or kept no moment")
+    now = 1004
+    kill("Tinman")
+    assert(shots == 1, "one kill took two screenshots")
+    now, kind = 1030, "pvp"
+    kill("Other")
+    assert(shots == 1, "a battleground kill took a screenshot")
+    kind = "none"
+    kill("Other")
+    assert(shots == 2 and #SimforeverProbeSettings.killShots == 2, "a second kill took no screenshot")
+    -- The switch survives the reset a new client build gives the probe's own records.
+    run(nil, { build = { version = "0", build = "1", toc = 1 } }, true)
+    assert(SimforeverProbeSettings.killScreenshots == true, "the switch was lost")
+    SlashCmdList.SIMFOREVER("screenshots off")
+    kill("Third")
+    assert(shots == 2, "a screenshot was taken after they were turned off")
+    COMBATLOG_HONORGAIN, Screenshot, IsInInstance, GetServerTime = table.unpack(saved, 1, 4)
+    print("ok: kill screenshots are off until turned on, one per kill, none in battlegrounds, moments kept")
 end

@@ -42,12 +42,13 @@ static int contributor_load(const char *dir, char secret[65]) {
     SecureZeroMemory(raw, n); free(raw); return ok;
 }
 /* `base`, where set, names the upload a body of new bytes continues. */
-static cJSON *contributor_request_base(const char *path, const char *token, FILE *file, DWORD size, const char *base, long *status) {
+/* `kill_at`, when set, sends a kill screenshot: a JPEG with the kill's server time. */
+static cJSON *contributor_request_kill(const char *path, const char *token, FILE *file, DWORD size, const char *base, long long kill_at, long *status) {
     *status = 0; char url[2048];
     if (token && !contributor_secret(token)) return NULL;
 #ifdef SF_DESKTOP_TEST
     /* Native desktop fixtures must never contact the public contribution service. */
-    (void)path; (void)file; (void)size; (void)base; return NULL;
+    (void)path; (void)file; (void)size; (void)base; (void)kill_at; return NULL;
 #endif
     if (snprintf(url, sizeof(url), "%s/contributor-api/%s", SF_ORIGIN, path) >= (int)sizeof(url)) return NULL;
     wchar_t *w = wide(url); URL_COMPONENTS u = {0}; u.dwStructSize = sizeof(u); u.dwHostNameLength = u.dwUrlPathLength = (DWORD)-1;
@@ -61,7 +62,8 @@ static cJSON *contributor_request_base(const char *path, const char *token, FILE
     req = WinHttpOpenRequest(conn, method, u.lpszUrlPath, NULL, NULL, NULL, WINHTTP_FLAG_SECURE);
     DWORD redirects = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
     if (!req || !WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &redirects, sizeof(redirects))) goto done;
-    wchar_t headers[512]; wcscpy(headers, file ? L"Content-Type: application/octet-stream\r\n" : L"Content-Type: application/json\r\n");
+    wchar_t headers[512]; wcscpy(headers, kill_at > 0 ? L"Content-Type: image/jpeg\r\n" : file ? L"Content-Type: application/octet-stream\r\n" : L"Content-Type: application/json\r\n");
+    if (kill_at > 0) { wchar_t when[48]; swprintf(when, 48, L"X-Simforever-Kill-At: %lld\r\n", kill_at); wcscat(headers, when); }
     if (base) { if (strlen(base) != 64 || strspn(base, "0123456789abcdef") != 64) goto done; wchar_t *b = wide(base); if (!b) goto done; wcscat(headers, L"X-Simforever-Log-Base: "); wcscat(headers, b); wcscat(headers, L"\r\n"); free(b); }
     if (token) { wchar_t *auth = wide(token); if (!auth) goto done; wcscat(headers, L"Authorization: Bearer "); wcscat(headers, auth); wcscat(headers, L"\r\n"); free(auth); }
     if (!WinHttpSendRequest(req, headers, (DWORD)-1, NULL, 0, size, 0)) goto done;
@@ -88,6 +90,9 @@ static cJSON *contributor_request_base(const char *path, const char *token, FILE
 done:
     if (req) WinHttpCloseHandle(req); if (conn) WinHttpCloseHandle(conn); if (session) WinHttpCloseHandle(session);
     free(w); free(response.s); return result;
+}
+static cJSON *contributor_request_base(const char *path, const char *token, FILE *file, DWORD size, const char *base, long *status) {
+    return contributor_request_kill(path, token, file, size, base, 0, status);
 }
 static cJSON *contributor_request(const char *path, const char *token, FILE *file, DWORD size, long *status) {
     return contributor_request_base(path, token, file, size, NULL, status);
@@ -184,7 +189,7 @@ static void contributor_progress_save(const char *path, uint64_t size, const cha
 typedef struct LogGrowth { char *path; uint64_t size; ULONGLONG since; struct LogGrowth *next; } LogGrowth;
 /* `waiting` counts the logs the last pass held only because they were still
  * growing or inside their quiet period. */
-typedef struct { ULONGLONG next_poll, next_upload; SyncCache files; LogGrowth *growth; int waiting; } ContributionLoop;
+typedef struct { ULONGLONG next_poll, next_upload, next_shot; SyncCache files; LogGrowth *growth; int waiting, share_kills; } ContributionLoop;
 static void contributor_loop_free(ContributionLoop *loop) {
     sync_cache_free(&loop->files);
     while (loop->growth) { LogGrowth *g = loop->growth; loop->growth = g->next; free(g->path); free(g); }
@@ -349,5 +354,45 @@ static int contributor_logs(ContributionLoop *loop, const char *dir, const char 
         FindClose(find);
     }
     free(pattern); free(path); free(receipt); return pending ? 1 : seen ? 0 : -1;
+}
+
+/* The screenshots the probe took at world PvP kills, for an account whose kill
+ * page is on (kills.h says which screenshots those are): each once, one a pass.
+ * Any other screenshot in the folder is never read. */
+static int contributor_screens(ContributionLoop *loop, const char *dir, const char *game, const char *secret) {
+    if (!loop->share_kills || GetTickCount64() < loop->next_shot) return 0;
+    char (*found)[PATH_CAP] = malloc(8 * PATH_CAP); long long *kills = malloc(sizeof(long long) * KILL_SHOTS_MAX * 8);
+    char *folder = malloc(PATH_CAP), *pattern = malloc(PATH_CAP), *path = malloc(PATH_CAP), *receipt = malloc(PATH_CAP);
+    int total = 0, sent = 0;
+    if (!found || !kills || !folder || !pattern || !path || !receipt) goto done;
+    int files = capture_probe_files(game, found, 8);
+    for (int i = 0; i < files; ++i) {
+        size_t length = 0; char *text = capture_read(found[i], &length);
+        if (text) total += kill_shots_from(text, kills + total, KILL_SHOTS_MAX);
+        free(text);
+    }
+    if (!total || addon_join(folder, game, "Screenshots") || addon_join(pattern, folder, "WoWScrnShot_*.jpg")) goto done;
+    wchar_t *w = wide_path(pattern); WIN32_FIND_DATAW data = {0}; HANDLE find = w ? FindFirstFileW(w, &data) : INVALID_HANDLE_VALUE; free(w);
+    if (find == INVALID_HANDLE_VALUE) goto done;
+    do {
+        char name[260]; if (!WideCharToMultiByte(CP_UTF8, 0, data.cFileName, -1, name, sizeof(name), NULL, NULL)) continue;
+        long long moment = screenshot_moment(name), kill = moment > 0 ? kill_for_shot(moment, kills, total) : 0;
+        uint64_t size = ((uint64_t)data.nFileSizeHigh << 32) | data.nFileSizeLow;
+        if (!kill || !size || size > 6u * 1024u * 1024u) continue;
+        char note[300]; snprintf(note, sizeof(note), "kill-shot-%s.done", name);
+        if (addon_join(receipt, dir, note) || addon_kind(receipt) == 1 || addon_join(path, folder, name)) continue;
+        FILE *shot = open_file(path, "rb"); if (!shot) continue;
+        long status = 0; cJSON *reply = contributor_request_kill("screenshots", secret, shot, (DWORD)size, NULL, kill, &status);
+        fclose(shot); cJSON_Delete(reply);
+        if (status == 201 || status == 200) { capture_atomic(receipt, "sent", 4); sent = 1; loop->next_shot = GetTickCount64() + 20000; }
+        else if (status == 403) loop->share_kills = 0;  /* the page was turned off */
+        else if (status == 400 || status == 413 || status == 415) capture_atomic(receipt, "refused", 7);
+        else loop->next_shot = GetTickCount64() + (status == 429 ? 3600000 : 300000);
+        break;
+    } while (FindNextFileW(find, &data));
+    FindClose(find);
+done:
+    free(found); free(kills); free(folder); free(pattern); free(path); free(receipt);
+    return sent;
 }
 #endif

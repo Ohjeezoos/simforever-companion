@@ -104,6 +104,9 @@ def main():
         discovery_test = tmp / ("discovery-test" + suffix)
         subprocess.run(c_command(ROOT / "companion/test_discovery.c", discovery_test, args.target, args.version, test=True), cwd=tmp, check=True)
         subprocess.run([str(discovery_test), str(tmp / "discovery-checks")], check=True)
+        kills_test = tmp / ("kills-test" + suffix)
+        subprocess.run(c_command(ROOT / "companion/test_kills.c", kills_test, args.target, args.version, test=True), cwd=tmp, check=True)
+        subprocess.run([str(kills_test)], check=True)
         if not suffix:
             logs_test = tmp / "logs-test"
             subprocess.run(c_command(ROOT / "companion/test_logs.c", logs_test, args.target, args.version, test=True), cwd=tmp, check=True)

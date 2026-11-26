@@ -129,7 +129,8 @@
   footer { min-height: 70px; }
   #account { max-width: 54ch; font-size: 12px; color: var(--mist); }
   #accountCode { display: block; margin-top: 5px; color: var(--warn); letter-spacing: .18em; font-size: 19px; user-select: text; }
-  #accountLink { margin-left: auto; }
+  #accountLink, #killsLink { margin-left: auto; }
+  #killsLink + #accountLink { margin-left: 18px; }
   #details { width: 100%; max-width: 540px; }
   #details summary { color: var(--mist); font-size: 12px; cursor: pointer; }
   #details[open] .path { margin-top: 10px; padding: 12px; border: 1px solid var(--frame); border-radius: 7px; background: var(--night); }
@@ -167,6 +168,7 @@
 </section>
 <footer id="mainFooter">
   <button class="link" id="settingsLink" data-action="settings">Data and startup settings</button>
+  <button class="link" id="killsLink" data-action="kill-page" hidden>My kill page</button>
   <button class="link" id="accountLink" data-action="link-account" hidden>Link account</button>
 </footer>
 <script>
@@ -188,6 +190,7 @@
     byId('mainFooter').hidden = settingsOpen;
     byId('accountLink').hidden = !next.installed;
     byId('accountLink').textContent = next.linked ? 'Contributions' : 'Link account';
+    byId('killsLink').hidden = !next.installed || !next.linked;
     byId('account').hidden = !next.accountStatus && !next.accountName;
     byId('accountText').textContent = next.accountName ? `${next.accountName} · ${next.points || 0} points. ${next.accountStatus || ''}` : next.accountStatus || '';
     byId('accountCode').hidden = !next.accountCode;

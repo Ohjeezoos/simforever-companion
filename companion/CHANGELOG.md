@@ -1,3 +1,13 @@
+# 0.50.0
+
+- Kill screenshots for your world PvP kill page. With your account linked and
+  your kill page turned on, the companion uploads the screenshots Simforever
+  Probe 0.39.0 took at your world PvP kills (`/sfp screenshots on` in game),
+  and no other screenshot. Turning the page off on the website stops the
+  uploads and deletes the ones already sent.
+- A **My kill page** button opens the public kill pages once your account is
+  linked.
+
 # 0.49.0
 
 - Bundles Simforever Probe 0.38.0, which also records the item in your
