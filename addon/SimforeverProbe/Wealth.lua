@@ -1,6 +1,6 @@
 -- Gold for Simforever's wealth leaderboard. The combat log never mentions
 -- money, so the probe keeps each character's carried gold (GetMoney, in
--- copper) at login, whenever it changes and at logout, with one reading a day
+-- copper) at login and whenever it changes, with one reading a day
 -- kept for a history. Only the player's own characters are read.
 local ADDON, ns = ...
 
@@ -31,5 +31,7 @@ end
 local f = CreateFrame("Frame")
 ns.listen(f, "PLAYER_ENTERING_WORLD")
 ns.listen(f, "PLAYER_MONEY")
-ns.listen(f, "PLAYER_LOGOUT")
+-- Not at logout: the client answers 0 gold then (recording 27, 27 November: a
+-- character with 141 gold read 0 on logging out), and every change of gold
+-- already comes as PLAYER_MONEY.
 f:SetScript("OnEvent", record)

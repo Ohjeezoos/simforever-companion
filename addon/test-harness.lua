@@ -1423,3 +1423,22 @@ do
     for k, v in pairs(saved) do _G[k] = v end
     print("ok: professions, reputations and items from this client's calls; unnamed transmog categories count")
 end
+
+do
+    -- Gold read at logout is the client's 0, never the character's gold: the
+    -- reading before it stands.
+    local saved = { GetMoney, GetServerTime, UnitGUID }
+    local copper = 1418471
+    GetMoney = function() return copper end
+    GetServerTime = function() return 86400 * 20783 + 50 end
+    local baseGUID = UnitGUID
+    UnitGUID = function(u) if u == "player" then return "Player-1-LOGOUT" end return baseGUID(u) end
+    local _, d = run(nil, nil, true)
+    fire("PLAYER_ENTERING_WORLD")
+    copper = 0
+    fire("PLAYER_LOGOUT")
+    assert(d.wealth["Player-1-LOGOUT"].copper == 1418471, "logging out wrote the client's 0 over the gold")
+    GetMoney, GetServerTime, UnitGUID = table.unpack(saved, 1, 3)
+    print("ok: logging out keeps the gold read before it")
+end
+
