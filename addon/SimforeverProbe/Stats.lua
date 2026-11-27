@@ -85,7 +85,7 @@ local function gear(unit)
 				id = tonumber(id),
 				link = link,
 				itemString = link:match("|H(item[%-?%d:]+)|h"),
-				level = ns.api("GetDetailedItemLevelInfo", link),
+				level = ns.api("C_Item.GetDetailedItemLevelInfo", link) or ns.api("GetDetailedItemLevelInfo", link),
 			}
 			ns.recordItem(link)
 		end

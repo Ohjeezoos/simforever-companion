@@ -1392,3 +1392,34 @@ do
     for k, v in pairs(saved) do _G[k] = v end
     print("ok: the achievement window's rows fit, roots collapse, sub-categories open their root, earned criteria read met")
 end
+
+do
+    -- This client's own calls: no skill lines, GetFactionInfoByID or GetItemCount
+    -- for addons; professions, C_Reputation and C_Item answer instead. And an
+    -- armour category the transmog collection names nothing for still counts.
+    local saved = { GetNumSkillLines = GetNumSkillLines, GetSkillLineInfo = GetSkillLineInfo, GetProfessions = GetProfessions,
+        GetProfessionInfo = GetProfessionInfo, GetFactionInfoByID = GetFactionInfoByID, C_Reputation = C_Reputation,
+        GetItemCount = GetItemCount, C_Item = C_Item, UnitGUID = UnitGUID, C_TransmogCollection = C_TransmogCollection }
+    GetNumSkillLines, GetSkillLineInfo, GetFactionInfoByID, GetItemCount = nil, nil, nil, nil
+    GetProfessions = function() return 1, nil, nil, nil, nil, nil end
+    GetProfessionInfo = function(i) if i == 1 then return "Mining", 136248, 150, 150 end end
+    C_Reputation = { GetFactionDataByID = function(id) return { name = "x", reaction = id == 529 and 8 or 4, currentStanding = 0, isHeader = false } end }
+    C_Item = { GetItemCount = function() return 0 end }
+    UnitGUID = function(u) if u == "player" then return "Player-1-MODERN" end return nil end
+    C_TransmogCollection = { GetCategoryInfo = function(id) if id == 16 then return "Daggers" end end,
+        GetCategoryCollectedCount = function(id) return ({ [4] = 7, [16] = 2 })[id] or 0 end,
+        GetCategoryTotal = function(id) return ({ [4] = 50, [16] = 20 })[id] or 0 end }
+    local ns3, d = run(nil, nil, true)
+    ns3.achievements.scan()
+    local s = d.achievements["Player-1-MODERN"]
+    local function id(name)
+        for k, a in pairs(ns3.ACHIEVEMENTS) do if a.name == name then return k end end
+    end
+    assert(s.done[id("Professional Journeyman")], "a profession from GetProfessionInfo did not count")
+    assert(s.done[id("Somebody Likes Me")], "an exalted reputation from C_Reputation did not count")
+    fire("PLAYER_ENTERING_WORLD")
+    local t = d.transmog and d.transmog["Player-1-MODERN"]
+    assert(t and t.appearances == 9 and #t.categories == 2 and t.categories[1].name == "Chest", "an unnamed armour category was not counted")
+    for k, v in pairs(saved) do _G[k] = v end
+    print("ok: professions, reputations and items from this client's calls; unnamed transmog categories count")
+end

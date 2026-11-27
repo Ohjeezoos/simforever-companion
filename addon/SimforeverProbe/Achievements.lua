@@ -136,13 +136,34 @@ local function known(key, read)
 	return cache[key]
 end
 
+-- Riding has no skill line on this client: its ranks are the spells that teach them.
+local RIDING = { { 33388, 75 }, { 33391, 150 }, { 34090, 225 }, { 34091, 300 } }
+
 local function skills()
 	return known("skills", function()
 		local out = {}
-		local n = ns.api("GetNumSkillLines") or 0
-		for i = 1, n do
-			local name, header, _, rank, _, _, maxRank = ns.api("GetSkillLineInfo", i)
-			if name and not header then out[name] = { rank = rank or 0, max = maxRank or 0 } end
+		local n = ns.api("GetNumSkillLines")
+		if type(n) == "number" then
+			for i = 1, n do
+				local name, header, _, rank, _, _, maxRank = ns.api("GetSkillLineInfo", i)
+				if name and not header then out[name] = { rank = rank or 0, max = maxRank or 0 } end
+			end
+		else
+			-- The Forever client has no skill lines for addons; its professions
+			-- answer through the professions call instead.
+			local indexes = { ns.api("GetProfessions") }
+			for k = 1, 6 do
+				local index = indexes[k]
+				if type(index) == "number" then
+					local name, _, rank, maxRank = ns.api("GetProfessionInfo", index)
+					if type(name) == "string" then out[name] = { rank = rank or 0, max = maxRank or 0 } end
+				end
+			end
+			local riding = 0
+			for _, r in ipairs(RIDING) do
+				if ns.api("IsSpellKnown", r[1]) == true or ns.api("IsPlayerSpell", r[1]) == true then riding = r[2] end
+			end
+			if riding > 0 then out["Riding"] = { rank = riding, max = riding } end
 		end
 		-- A collapsed header hides its skills, so the best rank seen is kept.
 		local s = store()
@@ -177,17 +198,30 @@ local function questDone(id)
 	return ns.api("IsQuestFlaggedCompleted", id) == true
 end
 
+-- A faction's standing (1 hated to 8 exalted) and its reputation value, by the
+-- old call or, on this client, C_Reputation; and whether it is a header with no
+-- reputation of its own.
+local function faction(id)
+	local _, _, standingID, _, _, value, _, _, isHeader, _, hasRep = ns.api("GetFactionInfoByID", id)
+	if standingID then return standingID, value or 0, isHeader and not hasRep end
+	local data = ns.api("C_Reputation.GetFactionDataByID", id)
+	if type(data) == "table" then
+		return data.reaction or 0, data.currentStanding or 0, data.isHeader and not data.isHeaderWithRep
+	end
+	return 0, 0, false
+end
+
 local function standing(id)
-	local _, _, standingID, _, _, value = ns.api("GetFactionInfoByID", id)
-	return standingID or 0, value or 0
+	local st, value = faction(id)
+	return st, value
 end
 
 local function standings()
 	return known("standings", function()
 		local out = { [8] = 0, [7] = 0, [6] = 0 }
 		for _, id in ipairs(ns.ACHIEVEMENT_FACTIONS or {}) do
-			local _, _, _, _, _, _, _, _, isHeader, _, hasRep = ns.api("GetFactionInfoByID", id)
-			local st = (isHeader and not hasRep) and 0 or standing(id)
+			local value, _, header = faction(id)
+			local st = header and 0 or value
 			if st >= 8 then out[8] = out[8] + 1 end
 			if st >= 7 then out[7] = out[7] + 1 end
 			if st >= 6 then out[6] = out[6] + 1 end
@@ -278,7 +312,7 @@ function A.criterion(c)
 	elseif t == 87 then have = standings()[7]
 	elseif t == 88 then have = standings()[6]
 	elseif t == 113 then have = lifetimeHonorableKills()
-	elseif t == 36 then have = (ns.api("GetItemCount", c.a, true) or 0)
+	elseif t == 36 then have = (ns.api("GetItemCount", c.a, true) or ns.api("C_Item.GetItemCount", c.a, true) or 0)
 	elseif t == 57 and c.slot then have = ns.api("GetInventoryItemID", "player", c.slot) and 1 or 0
 	elseif t == 57 then have = equipped(c.a) and 1 or 0
 	elseif t == 8 then have = s.done[c.a] and 1 or 0
@@ -460,7 +494,8 @@ end
 function A.auras()
 	index()
 	local s = store()
-	if not s then return end
+	-- Auras can be secret in combat, and reading them then taints the addon.
+	if not s or ns.api("InCombatLockdown") == true then return end
 	local touched = false
 	for _, t in ipairs({ 28, 69 }) do
 		for _, c in ipairs(byType[t] or {}) do
