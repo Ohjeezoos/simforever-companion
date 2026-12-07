@@ -131,6 +131,11 @@
   #accountCode { display: block; margin-top: 5px; color: var(--warn); letter-spacing: .18em; font-size: 19px; user-select: text; }
   #accountLink, #killsLink { margin-left: auto; }
   #killsLink + #accountLink { margin-left: 18px; }
+  #settings h3 { margin: 22px 0 4px; font-size: 14px; color: var(--brass); font-weight: 600; }
+  .setting .field { display: flex; align-items: center; gap: 12px; }
+  .setting input#recordingsCap { width: 84px; height: auto; padding: 5px 8px; font: inherit; color: var(--ink); background: var(--night); border: 1px solid var(--frame); border-radius: 6px; }
+  .setting .path { margin: 7px 0 0; }
+  .setting .row { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
   #details { width: 100%; max-width: 540px; }
   #details summary { color: var(--mist); font-size: 12px; cursor: pointer; }
   #details[open] .path { margin-top: 10px; padding: 12px; border: 1px solid var(--frame); border-radius: 7px; background: var(--night); }
@@ -164,6 +169,16 @@
     <p>Includes your gold, titles, transmog counts and achievement progress, and recorded group members, inspected players and battleground scoreboards, with names and gear. Turn this off to share only character measurements and combat logs; your characters then leave the gold, title, appearance and battleground boards.</p></div>
   <div class="setting"><label><input type="checkbox" id="autorun">Start with Windows</label>
     <p>Runs in the background when you sign in. The window stays closed.</p></div>
+  <h3>PvP recording</h3>
+  <div class="setting"><label><input type="checkbox" id="recordPvp">Record PvP fights</label>
+    <p>Saves a video of each fight with another player, from 10 seconds before it starts to 5 seconds after it ends. Videos stay on this computer and are never uploaded.</p></div>
+  <div class="setting"><label><input type="checkbox" id="recordMic">Record microphone</label>
+    <p>Adds your microphone to the videos on its own audio track.</p></div>
+  <div class="setting"><div class="field">Recordings folder</div>
+    <p class="path" id="recordingsFolder"></p>
+    <div class="row"><button class="act" data-action="recordings-folder">Change folder</button><button class="act" data-action="recordings-open">Open recordings folder</button></div></div>
+  <div class="setting"><div class="field"><label for="recordingsCap">Storage limit</label><input type="number" id="recordingsCap" min="1" max="10000" step="1"><span>GB</span></div>
+    <p>When the videos take more space than this, the oldest are deleted.</p></div>
   <div class="actions"><button class="act" data-action="settings-cancel">Cancel</button><button class="act primary" data-action="settings-save">Save settings</button></div>
 </section>
 <footer id="mainFooter">
@@ -195,16 +210,20 @@
     byId('accountText').textContent = next.accountName ? `${next.accountName} · ${next.points || 0} points. ${next.accountStatus || ''}` : next.accountStatus || '';
     byId('accountCode').hidden = !next.accountCode;
     byId('accountCode').textContent = next.accountCode || '';
+    byId('recordingsFolder').textContent = next.recordingsFolder || '';
   }
   document.addEventListener('click', event => {
     const button = event.target.closest('[data-action]'); if (!button) return;
     const action = button.dataset.action;
     if (action === 'settings') {
       settingsOpen = true; byId('sharing').checked = model.sharing; byId('complete').checked = model.complete; byId('autorun').checked = model.autorun;
+      byId('recordPvp').checked = !!model.recordPvp; byId('recordMic').checked = model.recordMic !== false; byId('recordingsCap').value = model.recordingsCapGB || 20;
       render(model); byId('complete').focus();
     } else if (action === 'settings-cancel') { settingsOpen = false; render(model); byId('settingsLink').focus(); }
     else if (action === 'settings-save') {
-      send({action: 'settings-save', sharing: byId('sharing').checked, complete: byId('complete').checked, autorun: byId('autorun').checked});
+      const cap = Number(byId('recordingsCap').value);
+      send({action: 'settings-save', sharing: byId('sharing').checked, complete: byId('complete').checked, autorun: byId('autorun').checked,
+            recordPvp: byId('recordPvp').checked, recordMic: byId('recordMic').checked, recordingsCapGB: cap >= 1 && cap <= 10000 ? cap : (model.recordingsCapGB || 20)});
       settingsOpen = false; render(model); byId('settingsLink').focus();
     } else send(action);
   });

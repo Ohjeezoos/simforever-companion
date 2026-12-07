@@ -95,7 +95,8 @@ int main(int argc, char **argv) {
     assert(!addon_join(paths[1], argv[1], "Game with spaces/_forever_")); write_game(paths[1]);
     assert(!addon_join(paths[3], argv[1], "appdata") && !mkdir_tree(paths[3]));
     wchar_t *sandbox = wide(paths[3]); assert(sandbox);
-    assert(SetEnvironmentVariableW(L"LOCALAPPDATA", sandbox) && SetEnvironmentVariableW(L"APPDATA", sandbox)); free(sandbox);
+    assert(SetEnvironmentVariableW(L"LOCALAPPDATA", sandbox) && SetEnvironmentVariableW(L"APPDATA", sandbox));
+    assert(SetEnvironmentVariableW(L"TMP", sandbox) && SetEnvironmentVariableW(L"TEMP", sandbox)); free(sandbox);
     cJSON *cfg = cJSON_CreateObject();
     cJSON_AddStringToObject(cfg, "apiBase", "https://127.0.0.1:1"); cJSON_AddStringToObject(cfg, "game", "forever");
     cJSON_AddStringToObject(cfg, "preserveMe", "yes");
@@ -117,10 +118,19 @@ int main(int argc, char **argv) {
     assert(!addon_join(paths[4], paths[0], "capture-consent.json"));
     size_t size = 0; char *json = capture_read(paths[4], &size); assert(json); cfg = cJSON_Parse(json); free(json);
     assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cfg, "approved"))); cJSON_Delete(cfg);
+    /* PvP recording is off on a fresh install: saved off, with the 20 GB
+     * limit, and nothing captured, so no replay buffer folder exists. */
+    assert(!addon_join(paths[5], paths[0], "desktop-settings.json")); json = capture_read(paths[5], &size); assert(json); cfg = cJSON_Parse(json); free(json);
+    assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cfg, "recordPvp")) && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(cfg, "recordMic")));
+    assert(cJSON_GetObjectItemCaseSensitive(cfg, "recordingsCapGB")->valuedouble == 20); cJSON_Delete(cfg);
+    Sleep(600); assert(!addon_join(paths[5], paths[3], "simforever-recorder") && addon_kind(paths[5]) == 0);
     /* The HTML settings persist independently while the worker is running. */
-    script(window, L"document.getElementById('settingsLink').click();document.getElementById('complete').checked=false;document.getElementById('autorun').checked=false;document.querySelector('[data-action=\"settings-save\"]').click()");
+    script(window, L"document.getElementById('settingsLink').click();document.getElementById('complete').checked=false;document.getElementById('autorun').checked=false;document.getElementById('recordingsCap').value='100';document.querySelector('[data-action=\"settings-save\"]').click()");
     for (int i = 0; i < 100 && desktop_autorun_enabled(); ++i) Sleep(100);
     assert(!desktop_autorun_enabled());
+    /* The storage limit is the player's to change; recording stays off. */
+    assert(!addon_join(paths[5], paths[0], "desktop-settings.json")); json = capture_read(paths[5], &size); assert(json); cfg = cJSON_Parse(json); free(json);
+    assert(cJSON_GetObjectItemCaseSensitive(cfg, "recordingsCapGB")->valuedouble == 100 && cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cfg, "recordPvp"))); cJSON_Delete(cfg);
     json = capture_read(paths[4], &size); assert(json); cfg = cJSON_Parse(json); free(json);
     assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(cfg, "approved"))); cJSON_Delete(cfg);
     script(window, L"document.getElementById('settingsLink').click();document.getElementById('sharing').checked=false;document.querySelector('[data-action=\"settings-save\"]').click()");

@@ -28,7 +28,8 @@ def c_command(source, out, target, version, test=False, resource=None):
             args += [str(resource)]
         sdk = ROOT / "companion/vendor/webview2" / ("arm64" if target.endswith("arm64") else "x64")
         args += [str(sdk / "WebView2LoaderStatic.lib")]
-        args += ["/link", "winhttp.lib", "bcrypt.lib", "crypt32.lib", "user32.lib", "advapi32.lib", "shell32.lib", "ole32.lib", "uuid.lib", "gdi32.lib", "comctl32.lib", "version.lib", "shlwapi.lib"]
+        args += ["/link", "winhttp.lib", "bcrypt.lib", "crypt32.lib", "user32.lib", "advapi32.lib", "shell32.lib", "ole32.lib", "uuid.lib", "gdi32.lib", "comctl32.lib", "version.lib", "shlwapi.lib",
+                          "d3d11.lib", "dxgi.lib", "mfplat.lib", "mfreadwrite.lib", "mfuuid.lib", "runtimeobject.lib", "dwmapi.lib", "mmdevapi.lib", "evr.lib"]
         if not test:
             args += ["/SUBSYSTEM:WINDOWS", "/ENTRY:wmainCRTStartup"]
         return args
@@ -107,6 +108,9 @@ def main():
         kills_test = tmp / ("kills-test" + suffix)
         subprocess.run(c_command(ROOT / "companion/test_kills.c", kills_test, args.target, args.version, test=True), cwd=tmp, check=True)
         subprocess.run([str(kills_test)], check=True)
+        recorder_test = tmp / ("recorder-test" + suffix)
+        subprocess.run(c_command(ROOT / "companion/test_recorder.c", recorder_test, args.target, args.version, test=True), cwd=tmp, check=True)
+        subprocess.run([str(recorder_test)], check=True)
         if not suffix:
             logs_test = tmp / "logs-test"
             subprocess.run(c_command(ROOT / "companion/test_logs.c", logs_test, args.target, args.version, test=True), cwd=tmp, check=True)
@@ -122,6 +126,13 @@ def main():
             for source, output in (("test_desktop.c", desktop_test), ("test_desktop_worker.c", desktop_worker)):
                 subprocess.run(c_command(ROOT / "companion" / source, output, args.target, args.version, test=True), cwd=tmp, check=True)
             subprocess.run([str(desktop_test), str(tmp / "desktop-checks"), str(desktop_worker)], check=True)
+            # The recorder smoke test needs a desktop session and a GPU: built
+            # on every Windows target, run only where SF_RECORDER_SMOKE names
+            # an output folder.
+            recorder_smoke = tmp / "recorder-smoke.exe"
+            subprocess.run(c_command(ROOT / "companion/test_recorder_windows.c", recorder_smoke, args.target, args.version, test=True), cwd=tmp, check=True)
+            if os.environ.get("SF_RECORDER_SMOKE"):
+                subprocess.run([str(recorder_smoke), os.environ["SF_RECORDER_SMOKE"], "10"], check=True)
         smoke_env = os.environ.copy()
         smoke_env["LOCALAPPDATA" if suffix else "XDG_CACHE_HOME"] = str(tmp / "cache")
         helper, args_bundle = tmp / ("args-worker" + suffix), tmp / ("args-bundle" + suffix)

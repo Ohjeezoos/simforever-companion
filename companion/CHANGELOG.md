@@ -1,3 +1,15 @@
+# 0.60.0
+
+- Windows: the companion can record your PvP fights. Turn on Record PvP
+  fights in settings; it is off until you do. Each fight with another
+  player, including duels and battlegrounds, is saved as a video from about
+  10 seconds before it to 5 seconds after, named by date, opponents and
+  whether you won or died. Only the game window is recorded, in 2560x1440 at
+  60 fps from the centre of an ultrawide screen, with game sound, your
+  microphone and both mixed on separate tracks. Videos are saved in
+  Videos\Simforever, stay on your PC and are never uploaded; the oldest are
+  deleted past a storage limit (20 GB unless you change it).
+
 # 0.56.0
 
 - A linked Windows companion names its account on each complete recording it

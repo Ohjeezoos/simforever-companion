@@ -10,6 +10,7 @@
 #include "sync_windows.h"
 #include "kills.h"
 #include "contributor_windows.h"
+#include "recorder_windows.h"
 #ifdef SF_DESKTOP_TEST
 #define SF_DESKTOP_CLASS L"SimforeverCompanionDesktopTest"
 #define SF_DESKTOP_MUTEX L"Local\\SimforeverCompanionDesktopTest"
@@ -100,6 +101,7 @@ typedef struct {
     ULONGLONG progress_at;
     UINT taskbar_created;
     int addon_held; volatile LONG addon_checking;
+    RecorderSettings rec; Recorder recorder;
 } Desktop;
 
 static void desktop_render(Desktop *d);
@@ -320,6 +322,7 @@ static int desktop_save(Desktop *d, int grant) {
         cJSON *settings = cJSON_CreateObject();
         cJSON_AddBoolToObject(settings, "completeRecordings", d->complete);
         cJSON_AddBoolToObject(settings, "autorun", d->autorun);
+        recorder_settings_write(&d->rec, settings);
         rc = desktop_json(d->config, "desktop-settings.json", settings); cJSON_Delete(settings);
     }
     return rc;
@@ -495,6 +498,7 @@ static int desktop_install(Desktop *d) {
         SetTimer(d->window, SF_ADDON_TIMER, SF_ADDON_GATE_RECHECK * 1000, NULL);
     }
     if (shortcuts || startup) desktop_error(d, L"The addon is installed, but a Windows shortcut could not be saved. Keep the downloaded companion to open it manually.");
+    if (!d->recorder.thread) recorder_start(&d->recorder, d->config, d->game, &d->rec);
     desktop_start(d); return 0;
 }
 /* The check owns its copy of the folder, so quitting mid-check is safe. */
@@ -538,6 +542,12 @@ static void desktop_render(Desktop *d) {
     cJSON_AddStringToObject(model, "accountStatus", d->account_status);
     cJSON_AddStringToObject(model, "accountCode", d->account_code);
     cJSON_AddNumberToObject(model, "points", d->account_points);
+    cJSON_AddBoolToObject(model, "recordPvp", d->rec.enabled);
+    cJSON_AddBoolToObject(model, "recordMic", d->rec.mic);
+    cJSON_AddNumberToObject(model, "recordingsCapGB", d->rec.cap_gb);
+    char *folder = malloc(PATH_CAP);
+    if (folder && !rec_folder(&d->rec, folder)) { for (char *c = folder; *c; ++c) if (*c == '/') *c = '\\'; cJSON_AddStringToObject(model, "recordingsFolder", folder); }
+    free(folder);
     char *json = cJSON_PrintUnformatted(model); cJSON_Delete(model);
     if (json) (void)sf_view_post(d->view, json); free(json);
 }
@@ -569,6 +579,7 @@ static void desktop_settings_save(Desktop *d, int share, int complete, int autor
             rc = desktop_json(d->config, "capture-consent.json", consent); cJSON_Delete(consent);
         }
         cJSON *prefs = cJSON_CreateObject(); cJSON_AddBoolToObject(prefs, "completeRecordings", complete); cJSON_AddBoolToObject(prefs, "autorun", autorun);
+        recorder_settings_write(&d->rec, prefs);
         if (!rc) rc = desktop_json(d->config, "desktop-settings.json", prefs); cJSON_Delete(prefs);
         char *app = malloc(PATH_CAP);
         if (!rc) rc = !app || desktop_install_app(d, app) || desktop_autorun(desktop_run_key, app, d->config, autorun);
@@ -578,6 +589,43 @@ static void desktop_settings_save(Desktop *d, int share, int complete, int autor
     if (d->installed && d->share) desktop_start(d);
     else if (d->installed) { strcpy(d->headline, "Sharing paused"); strcpy(d->kind, "still"); desktop_status(d, L"Recordings stay on this computer. Resume sharing in settings."); }
     desktop_render(d);
+}
+static void desktop_prefs_save(Desktop *d) {
+    cJSON *prefs = cJSON_CreateObject(); if (!prefs) return;
+    cJSON_AddBoolToObject(prefs, "completeRecordings", d->complete); cJSON_AddBoolToObject(prefs, "autorun", d->autorun);
+    recorder_settings_write(&d->rec, prefs);
+    if (desktop_json(d->config, "desktop-settings.json", prefs)) desktop_error(d, L"The settings could not be saved. Please try again.");
+    cJSON_Delete(prefs);
+}
+static void desktop_recordings_open(Desktop *d) {
+    char *folder = malloc(PATH_CAP);
+    if (folder && !rec_folder(&d->rec, folder) && !mkdir_tree(folder)) {
+        wchar_t *w = wide(folder);
+        if (w) { for (wchar_t *c = w; *c; ++c) if (*c == '/') *c = '\\'; ShellExecuteW(d->window, L"open", w, NULL, NULL, SW_SHOWNORMAL); free(w); }
+    } else desktop_error(d, L"The recordings folder could not be opened. Choose another folder in settings.");
+    free(folder);
+}
+static void desktop_recordings_folder(Desktop *d) {
+    IFileOpenDialog *dialog = NULL;
+    if (FAILED(CoCreateInstance(&CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER, &IID_IFileOpenDialog, (void **)&dialog))) return;
+    DWORD flags = 0; IFileOpenDialog_GetOptions(dialog, &flags);
+    IFileOpenDialog_SetOptions(dialog, flags | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+    IFileOpenDialog_SetTitle(dialog, L"Choose where PvP recordings are saved");
+    if (SUCCEEDED(IFileOpenDialog_Show(dialog, d->window))) {
+        IShellItem *item = NULL; PWSTR path = NULL;
+        if (SUCCEEDED(IFileOpenDialog_GetResult(dialog, &item))) {
+            if (SUCCEEDED(IShellItem_GetDisplayName(item, SIGDN_FILESYSPATH, &path))) {
+                char utf[REC_FOLDER_CAP];
+                if (WideCharToMultiByte(CP_UTF8, 0, path, -1, utf, sizeof(utf), NULL, NULL)) {
+                    strcpy(d->rec.folder, utf); recorder_update(&d->recorder, &d->rec);
+                    if (d->installed) desktop_prefs_save(d);
+                }
+                CoTaskMemFree(path);
+            }
+            IShellItem_Release(item);
+        }
+    }
+    IFileOpenDialog_Release(dialog); desktop_render(d);
 }
 static void desktop_page_message(void *context, const char *message) {
     Desktop *d = context;
@@ -593,13 +641,23 @@ static void desktop_page_message(void *context, const char *message) {
     /* The public kill pages, where the player's own page is listed once it is on. */
     if (!strcmp(message, "kill-page")) { wchar_t *url = wide(SF_ORIGIN "/kills/"); if (url) { ShellExecuteW(d->window, L"open", url, NULL, NULL, SW_SHOWNORMAL); free(url); } return; }
     if (!strcmp(message, "browse")) { if (!d->busy && !d->installed) desktop_browse(d); return; }
+    if (!strcmp(message, "recordings-open")) { desktop_recordings_open(d); return; }
+    if (!strcmp(message, "recordings-folder")) { desktop_recordings_folder(d); return; }
     if (!strcmp(message, "deep")) { desktop_search(d, 2); return; }
     if (!strcmp(message, "cancel")) { SetEvent(d->scan_cancel); if (d->scan) CancelSynchronousIo(d->scan); return; }
     cJSON *request = cJSON_Parse(message);
     const char *action = capture_text(request, "action");
     cJSON *share = cJSON_GetObjectItemCaseSensitive(request, "sharing"), *complete = cJSON_GetObjectItemCaseSensitive(request, "complete"), *autorun = cJSON_GetObjectItemCaseSensitive(request, "autorun");
-    if (action && !strcmp(action, "settings-save") && cJSON_IsBool(share) && cJSON_IsBool(complete) && cJSON_IsBool(autorun))
+    if (action && !strcmp(action, "settings-save") && cJSON_IsBool(share) && cJSON_IsBool(complete) && cJSON_IsBool(autorun)) {
+        /* Recording preferences travel with the same save; older pages omit them. */
+        cJSON *record = cJSON_GetObjectItemCaseSensitive(request, "recordPvp"), *mic = cJSON_GetObjectItemCaseSensitive(request, "recordMic"),
+              *cap = cJSON_GetObjectItemCaseSensitive(request, "recordingsCapGB");
+        if (cJSON_IsBool(record)) d->rec.enabled = cJSON_IsTrue(record);
+        if (cJSON_IsBool(mic)) d->rec.mic = cJSON_IsTrue(mic);
+        if (cJSON_IsNumber(cap) && cap->valuedouble >= 1 && cap->valuedouble <= REC_MAX_CAP_GB) d->rec.cap_gb = cap->valuedouble;
+        recorder_update(&d->recorder, &d->rec);
         desktop_settings_save(d, cJSON_IsTrue(share), cJSON_IsTrue(complete), cJSON_IsTrue(autorun));
+    }
     cJSON_Delete(request);
 }
 static void desktop_quit(Desktop *d) {
@@ -614,6 +672,7 @@ static void desktop_quit(Desktop *d) {
     if (d->link_thread) { WaitForSingleObject(d->link_thread, INFINITE); CloseHandle(d->link_thread); d->link_thread = NULL; }
     if (d->link_cancel) { CloseHandle(d->link_cancel); d->link_cancel = NULL; }
     MSG queued; while (PeekMessageW(&queued, d->window, SF_ACCOUNT, SF_ACCOUNT, PM_REMOVE)) free((char *)queued.lParam);
+    recorder_stop(&d->recorder);
     DestroyWindow(d->window);
 }
 static LRESULT CALLBACK desktop_proc(HWND window, UINT message, WPARAM wp, LPARAM lp) {
@@ -817,6 +876,7 @@ static int desktop_run(const char *worker_path, int argc, char **argv, int backg
             d->complete = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(prefs, "completeRecordings"));
         if (cJSON_IsBool(cJSON_GetObjectItemCaseSensitive(prefs, "autorun")))
             d->autorun = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(prefs, "autorun"));
+        recorder_settings_read(&d->rec, prefs);
         if (d->share && !prefs && !d->automatic_share) {
             size_t n = 0; char *text = prefs_path && !addon_join(prefs_path, d->config, "capture-consent.json") ? capture_read(prefs_path, &n) : NULL;
             cJSON *consent = text ? cJSON_ParseWithLengthOpts(text, n + 1, NULL, 1) : NULL;
