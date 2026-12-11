@@ -578,7 +578,9 @@ function ns.harvestPlayer()
 	harvest("player")
 end
 
-function ns.recordPull(reason)
+function ns.recordPull(reason, encounter)
+	-- The player's own sheet first, nearest the moment the fight began.
+	local own = ns.pullSheet and ns.pullSheet(reason) or nil
 	local units = {}
 	if ns.api("IsInRaid") then
 		for i = 1, 40 do
@@ -618,7 +620,8 @@ function ns.recordPull(reason)
 		table.remove(ns.db.pulls, 1)
 	end
 	ns.db.pulls[#ns.db.pulls + 1] = { at = at, reason = reason, members = rows,
-		session = ns.sessionID, clock = ns.api("GetTime"), build = ns.build(), snapshot = ns.currentSnapshot }
+		session = ns.sessionID, clock = ns.api("GetTime"), build = ns.build(), snapshot = ns.currentSnapshot,
+		own = own, encounter = encounter }
 end
 
 local function sweep()
@@ -660,7 +663,7 @@ ns.onReady(function()
 end)
 
 local pending, lastAura = nil, 0
-f:SetScript("OnEvent", function(_, event, arg1)
+f:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
 	if event == "INSPECT_READY" then
 		ns.inspectReady(arg1)
 		return
@@ -679,7 +682,11 @@ f:SetScript("OnEvent", function(_, event, arg1)
 		ns.harvestPlayer()
 		return
 	elseif event == "ENCOUNTER_START" then
-		ns.recordPull("encounter")
+		-- The same four values open the log's ENCOUNTER_START line.
+		ns.recordPull("encounter", {
+			id = ns.plain(arg1, event, 1), name = ns.plain(arg2, event, 2),
+			difficulty = ns.plain(arg3, event, 3), groupSize = ns.plain(arg4, event, 4),
+		})
 		ns.fightContext("encounter")
 		return
 	elseif event == "UPDATE_MOUSEOVER_UNIT" then

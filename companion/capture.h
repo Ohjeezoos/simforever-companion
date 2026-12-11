@@ -30,7 +30,7 @@
 #include <sys/wait.h>
 #endif
 #define CAPTURE_LIMIT (16u * 1024u * 1024u)
-#define CAPTURE_SOURCE_LIMIT (64u * 1024u * 1024u)
+#define CAPTURE_SOURCE_LIMIT (128u * 1024u * 1024u)
 #define CAPTURE_QUOTA (256u * 1024u * 1024u)
 
 typedef struct { char *s; size_t n, cap; int failed; } CaptureBuffer;

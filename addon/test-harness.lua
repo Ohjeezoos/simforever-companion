@@ -185,19 +185,30 @@ local function fire(e, ...)
 	end
 end
 
+-- The real client sends PLAYER_REGEN_DISABLED before its combat lockdown
+-- starts; a pass that sets this sees it that way. `duringFight` runs inside
+-- the fight, after the lockdown.
+local regenBeforeLockdown, duringFight = false, nil
+
 local function run(during, seed, passive)
 	events, frames, ns, SimforeverProbeDB, asked, gameMessages = {}, {}, {}, seed, {}, {}
 	resetPopup()
 	logging, cvars, loggingCalls = false, {}, 0
-	for _, file in ipairs({ "Secret.lua", "Core.lua", "Stats.lua", "ItemIDs.lua", "Items.lua", "Collection.lua", "Combat.lua", "Kills.lua", "Battlegrounds.lua", "Wealth.lua", "Titles.lua", "Transmog.lua", "AchievementData.lua", "Achievements.lua", "AchievementUI.lua", "Export.lua" }) do
+	for _, file in ipairs({ "Secret.lua", "Core.lua", "Stats.lua", "ItemIDs.lua", "Items.lua", "Collection.lua", "Combat.lua", "Sheet.lua", "Kills.lua", "Battlegrounds.lua", "Wealth.lua", "Titles.lua", "Transmog.lua", "AchievementData.lua", "Achievements.lua", "AchievementUI.lua", "Export.lua" }) do
 		assert(loadfile("SimforeverProbe/" .. file))(ADDON, ns)
 	end
 	fire("ADDON_LOADED", ADDON)
 	fire("PLAYER_LOGIN")
 	fire("PLAYER_EQUIPMENT_CHANGED")
 	if during then during() end
-	inCombat = true
-	fire("PLAYER_REGEN_DISABLED")
+	if regenBeforeLockdown then
+		fire("PLAYER_REGEN_DISABLED")
+		inCombat = true
+	else
+		inCombat = true
+		fire("PLAYER_REGEN_DISABLED")
+	end
+	if duringFight then duringFight() end
 	for _ = 1, 3 do fire("COMBAT_LOG_EVENT_UNFILTERED") end
 	inCombat = false
 	fire("PLAYER_REGEN_ENABLED")
@@ -1442,3 +1453,274 @@ do
     print("ok: logging out keeps the gold read before it")
 end
 
+
+-- What the combat log never states about the player: attack power with its
+-- buff split, spell power and crit by school, temporary weapon enchants, the
+-- ammunition, the zone and Well Fed's own numbers (probe 0.47.0).
+local function savedVariables(name, value)
+    local out = { name, " = " }
+    local function emit(v, depth)
+        local t = type(v)
+        if t == "table" then
+            out[#out + 1] = "{\n"
+            local keys, n = {}, #v
+            for k in pairs(v) do keys[#keys + 1] = k end
+            table.sort(keys, function(a, b)
+                if type(a) == type(b) then return a < b end
+                return type(a) == "number"
+            end)
+            -- The client writes a list's items in order with a comment, and
+            -- other keys in brackets.
+            for _, k in ipairs(keys) do
+                out[#out + 1] = string.rep("\t", depth + 1)
+                if math.type(k) == "integer" and k >= 1 and k <= n then
+                    emit(v[k], depth + 1)
+                    out[#out + 1] = ", -- [" .. k .. "]\n"
+                    goto continue
+                elseif type(k) == "number" then
+                    out[#out + 1] = "[" .. k .. "] = "
+                else
+                    out[#out + 1] = (string.format("[%q] = ", k):gsub("\\\n", "\\n"))
+                end
+                emit(v[k], depth + 1)
+                out[#out + 1] = ",\n"
+                ::continue::
+            end
+            out[#out + 1] = string.rep("\t", depth) .. "}"
+        elseif t == "string" then
+            out[#out + 1] = (string.format("%q", v):gsub("\\\n", "\\n"))
+        elseif t == "number" then
+            out[#out + 1] = math.type(v) == "integer" and tostring(v) or string.format("%.17g", v)
+        else
+            out[#out + 1] = tostring(v)
+        end
+    end
+    emit(value, 0)
+    out[#out + 1] = "\n"
+    return table.concat(out)
+end
+
+local sheetApis = { "GetWeaponEnchantInfo", "GetInventorySlotInfo", "GetInventoryItemID", "GetInventoryItemCount",
+    "GetZoneText", "GetSubZoneText", "GetMinimapZoneText", "GetInstanceInfo", "C_Map", "C_UnitAuras",
+    "C_TooltipInfo", "C_Spell", "GetSpellDescription", "date", "UnitAttackPower", "UnitRangedAttackPower",
+    "GetSpellBonusDamage", "GetSpellCritChance", "GetServerTime" }
+
+local function withSheetClient(fn)
+    local saved = {}
+    for _, k in ipairs(sheetApis) do saved[k] = _G[k] end
+    local savedSecret, savedCombatOnly = secretValues, combatOnlySecret
+    secretValues, combatOnlySecret = {}, true
+    local fed = 40
+    GetServerTime = function() return 1796900000 end
+    date = function(fmt) return os.date("!" .. fmt, 1796900000 + 3600) end
+    UnitAttackPower = function() return 1200, 40, 0 end
+    UnitRangedAttackPower = function() return 150, 0, -5 end
+    GetSpellBonusDamage = function(school) return 400 + school end
+    GetSpellCritChance = function(school) return 5 + school / 10 end
+    GetWeaponEnchantInfo = function()
+        return true, 1700000, 0, 7099, false, 0, 0, 0
+    end
+    GetInventorySlotInfo = function(name) if name == "AMMOSLOT" then return 0, "icon" end end
+    GetInventoryItemID = function(_, slot) if slot == 0 then return 2519 end return 12640 + slot end
+    GetInventoryItemCount = function(_, slot) if slot == 0 then return 183 end return 1 end
+    GetZoneText = function() return "Elwynn Forest" end
+    GetSubZoneText = function() return "Goldshire" end
+    GetMinimapZoneText = function() return "Goldshire" end
+    GetInstanceInfo = function() return "Eastern Kingdoms", "none", 0, "", 5, 0, false, 0 end
+    C_Map = {
+        GetBestMapForUnit = function() return 1429 end,
+        GetMapInfo = function(id) return { mapID = id, name = "Elwynn Forest", mapType = 3, parentMapID = 1415 } end,
+    }
+    local auraList = {
+        { spellId = 1249519, auraInstanceID = 71, name = "Well Fed", points = { 1 }, duration = 900, expirationTime = 2134.5 },
+        { spellId = 1460, auraInstanceID = 72, name = "Arcane Intellect", duration = 1800, expirationTime = 3034.5 },
+    }
+    C_UnitAuras = { GetAuraDataByIndex = function(unit, i)
+        if unit ~= "player" then return nil end
+        return auraList[i]
+    end }
+    C_TooltipInfo = { GetUnitBuffByAuraInstanceID = function(_, instance)
+        if instance == 71 then
+            return { lines = { { leftText = "Well Fed" }, { leftText = "Attack power increased by " .. fed .. "." } } }
+        end
+    end }
+    C_Spell = { GetSpellName = function(id) if id == 1249519 then return "Well Fed" end end,
+        GetSpellDescription = function(id) if id == 1249519 then return "Attack power increased by 1." end end }
+    local ok, err = pcall(fn, { setFed = function(n) fed = n end, auras = auraList })
+    for _, k in ipairs(sheetApis) do _G[k] = saved[k] end
+    secretValues, combatOnlySecret = savedSecret, savedCombatOnly
+    regenBeforeLockdown, duringFight = false, nil
+    C_Timer.NewTicker = nil
+    assert(ok, err)
+end
+
+do
+    -- Present: everything read at the pull, before the client's lockdown.
+    local ticks
+    withSheetClient(function(client)
+        regenBeforeLockdown = true
+        C_Timer.NewTicker = function(_, fn) ticks = fn; return { Cancel = function() ticks = nil end } end
+        local fightRows
+        duringFight = function()
+            assert(ticks, "no sampler started for the fight")
+            UnitAttackPower = function() return 1200, 140, 0 end
+            ticks()
+            ticks()
+        end
+        local _, d = run(function()
+            fire("ENCOUNTER_START", 3353, "Witherfang", 1, 5)
+        end, nil, true)
+        local enc, pull
+        for _, p in ipairs(d.pulls) do
+            if p.reason == "encounter" then enc = p elseif p.reason == "combat" then pull = p end
+        end
+        assert(pull and pull.own, "the pull carries no reading of the player's own sheet")
+        local o = pull.own
+        assert(o.inCombat == false, "the pull was read inside the lockdown")
+        assert(o.attackPower.base == 1200 and o.attackPower.pos == 40 and o.attackPower.neg == 0
+            and o.attackPower.total == 1240, "attack power or its buff split lost")
+        assert(o.rangedAttackPower.total == 145 and o.rangedAttackPower.neg == -5, "ranged attack power lost")
+        assert(o.spellPower.physical == 401 and o.spellPower.shadow == 406 and o.spellPower.arcane == 407
+            and o.spellPower.healing == 88, "spell power by school lost")
+        assert(o.crit.melee == 12.34 and o.crit.ranged == 9.5 and o.crit.spell.fire == 5.3
+            and o.crit.spell.physical == nil, "crit chances lost")
+        assert(o.weapons.mainHand.enchantId == 7099 and o.weapons.mainHand.expiresMs == 1700000
+            and o.weapons.mainHand.has == true, "the temporary main hand enchant lost")
+        assert(o.weapons.offHand.has == false and o.weapons.ranged == nil, "an empty hand was not stated as empty")
+        assert(o.ammo.slot == 0 and o.ammo.slotKnown and o.ammo.id == 2519 and o.ammo.count == 183
+            and o.ammo.itemString, "the ammunition lost")
+        assert(o.place.zone == "Elwynn Forest" and o.place.subZone == "Goldshire" and o.place.mapID == 1429
+            and o.place.mapType == 3 and o.place.parentMapID == 1415 and o.place.instanceID == 0, "the zone lost")
+        assert(o.localTime == "2026-12-10 11:53:20" and o.at == 1796900000 and o.clock == 1234.5,
+            "the reading is not stamped for the log join: " .. tostring(o.localTime))
+        assert(o.guid == "Player-1-ABCDEF" and o.fight ~= nil and o.fight == d.fights[#d.fights].fight and o.session == pull.session, "reading not tied to the player and the fight")
+        assert(#o.auras == 2 and o.auras[1] == 1460 and o.auras[2] == 1249519, "the aura list lost")
+        local wf = o.wellFed and o.wellFed[1]
+        assert(wf and wf.spellId == 1249519 and wf.points[1] == 1, "Well Fed's points lost")
+        assert(wf.tooltip[2] == "Attack power increased by 40.", "Well Fed's tooltip amount lost")
+        assert(wf.description == "Attack power increased by 1." and wf.duration == 900, "Well Fed's description lost")
+        assert(enc and enc.own and enc.encounter.id == 3353 and enc.encounter.name == "Witherfang"
+            and enc.encounter.difficulty == 1 and enc.encounter.groupSize == 5, "the encounter pull lost its encounter")
+        -- Through the fight: a change is kept, the same reading twice is not.
+        local fights, ending = {}, nil
+        for _, r in ipairs(d.sheets) do
+            if r.reason == "fight" then fights[#fights + 1] = r end
+            if r.reason == "player_regen_enabled" then ending = r end
+        end
+        assert(#fights == 1 and fights[1].attackPower.pos == 140 and fights[1].inCombat == true,
+            "the fight's attack power step was not kept once: " .. #fights)
+        assert(fights[1].auras == nil and fights[1].wellFed == nil, "auras were read in combat")
+        assert(ending and ending.fightSamples == 2 and ending.fightReadable == 2 and not ending.inCombat,
+            "the fight's sample count is missing")
+        assert(ticks == nil, "the fight's sampler kept running after it")
+        -- At rest, a change is a new row; no change is none.
+        local before = #d.sheets
+        fire("UNIT_AURA", "player")
+        assert(#d.sheets == before, "an unchanged reading was kept again")
+        client.setFed(30)
+        fire("UNIT_AURA", "player")
+        assert(#d.sheets == before + 1 and d.sheets[#d.sheets].wellFed[1].tooltip[2]:find("30"),
+            "a new meal's amount was not kept")
+        GetWeaponEnchantInfo = function() return true, 1600000, 0, 7099, false, 0, 0, 0 end
+        fire("UNIT_INVENTORY_CHANGED", "player")
+        assert(#d.sheets == before + 1, "a temporary enchant's falling timer counted as a change")
+        GetWeaponEnchantInfo = function() return true, 1800000, 0, 7100, false, 0, 0, 0 end
+        fire("UNIT_INVENTORY_CHANGED", "player")
+        assert(#d.sheets == before + 2 and d.sheets[#d.sheets].weapons.mainHand.enchantId == 7100,
+            "a new temporary enchant was not kept")
+        GetInventoryItemCount = function(_, slot) if slot == 0 then return 150 end return 1 end
+        fire("UNIT_INVENTORY_CHANGED", "player")
+        assert(#d.sheets == before + 2, "arrows shot counted as a change")
+        fire("UNIT_AURA", "target")
+        assert(#d.sheets == before + 2, "another unit's aura read the player's sheet")
+        -- Paused collection records nothing new.
+        SlashCmdList.SIMFOREVER("off")
+        client.setFed(20)
+        fire("UNIT_AURA", "player")
+        assert(#d.sheets == before + 2, "a paused probe kept recording the sheet")
+        SlashCmdList.SIMFOREVER("on")
+        local out = os.getenv("PROBE_SV_OUT")
+        if out then
+            local f = io.open(out, "w")
+            f:write(savedVariables("SimforeverProbeDB", d))
+            f:close()
+        end
+    end)
+    print("ok: the pull reads attack power, spell power and crit by school, weapon enchants, ammo, zone and Well Fed")
+end
+
+do
+    -- Missing: a client without these calls loses only those fields.
+    withSheetClient(function()
+        regenBeforeLockdown = true
+        GetWeaponEnchantInfo, GetInventorySlotInfo, GetInventoryItemID, GetInventoryItemCount = nil, nil, nil, nil
+        C_Map, C_TooltipInfo, C_Spell, date, GetSubZoneText, C_UnitAuras = nil, nil, nil, nil, nil, nil
+        local _, d = run(nil, nil, true)
+        local pull
+        for _, p in ipairs(d.pulls) do if p.reason == "combat" then pull = p end end
+        local o = pull and pull.own
+        assert(o, "a client missing these calls lost the pull reading")
+        assert(o.weapons == nil and d.apiFailed.GetWeaponEnchantInfo, "a missing enchant call was not written down")
+        assert(o.ammo.slot == 0 and o.ammo.slotKnown == false and o.ammo.id == nil, "a missing ammo slot was invented")
+        assert(o.place.mapID == nil and o.place.subZone == nil and o.place.zone == "Elwynn Forest", "zone fields mixed up")
+        assert(o.localTime == nil and d.apiFailed.date, "a missing clock was not written down")
+        assert(o.auras == nil and o.wellFed == nil, "auras invented without the aura call")
+        assert(o.attackPower.total == 1240 and o.spellPower.fire == 403, "the readable values were lost")
+        assert(d.clientApi.GetWeaponEnchantInfo == false and d.clientApi.UnitAttackPower == "function",
+            "the client's API surface was not recorded")
+    end)
+    print("ok: a client without these calls loses only their fields and says which")
+end
+
+do
+    -- Secret in combat: the pull read inside the lockdown and a fight the
+    -- client hides keep nothing hidden, never read auras, and read again after.
+    withSheetClient(function()
+        local ticks
+        C_Timer.NewTicker = function(_, fn) ticks = fn; return { Cancel = function() ticks = nil end } end
+        UnitAttackPower = function() return 7001, 7002, 7003 end
+        UnitRangedAttackPower = function() return 7004, 7005, 7006 end
+        GetSpellBonusDamage = function(school) return 7010 + school end
+        GetSpellBonusHealing = function() return 7020 end
+        GetCritChance = function() return 7021 end
+        GetRangedCritChance = function() return 7022 end
+        GetSpellCritChance = function(school) return 7030 + school end
+        GetWeaponEnchantInfo = function() return true, 7040, 7041, 7042, false, 7043, 7044, 7045 end
+        for v = 7000, 7050 do secretValues[v] = true end
+        local auraCalls = 0
+        local base = C_UnitAuras.GetAuraDataByIndex
+        C_UnitAuras.GetAuraDataByIndex = function(...)
+            if inCombat then auraCalls = auraCalls + 1 end
+            return base(...)
+        end
+        -- The existing pull row reads the group's aura ids at the pull; the
+        -- sheet's own samples in the fight must read none.
+        local sampled
+        duringFight = function()
+            local before = auraCalls
+            ticks() ticks() ticks()
+            sampled = auraCalls - before
+        end
+        local _, d = run(nil, nil, true)
+        local pull
+        for _, p in ipairs(d.pulls) do if p.reason == "combat" then pull = p end end
+        local o = pull.own
+        assert(o.inCombat == true and o.attackPower == nil and o.spellPower.fire == nil
+            and o.weapons.mainHand.has == true and o.weapons.mainHand.enchantId == nil and o.weapons.mainHand.expiresMs == nil
+            and o.crit.melee == nil, "a hidden value was kept")
+        assert(o.auras == nil and o.wellFed == nil and sampled == 0,
+            "auras were read in combat, where reading them taints the addon")
+        assert(o.ammo.id == 2519 and o.place.subZone == "Goldshire", "readable fields lost beside hidden ones")
+        assert(d.secrets.GetWeaponEnchantInfo["#4"].combat and not d.secrets.GetWeaponEnchantInfo["#4"].rest,
+            "the hidden enchant was not recorded as hidden in combat")
+        local ending
+        for _, r in ipairs(d.sheets) do
+            assert(r.reason ~= "fight", "a fight reading with nothing readable was kept")
+            if r.reason == "player_regen_enabled" then ending = r end
+        end
+        assert(ending and ending.fightSamples == 3 and ending.fightReadable == 0, "the hidden fight was not counted")
+        assert(ending.attackPower.total == 21006 and ending.weapons.mainHand.enchantId == 7042,
+            "the values were not read again after the fight")
+    end)
+    print("ok: hidden in combat, the sheet keeps nothing hidden, reads no auras and reads again at rest")
+end

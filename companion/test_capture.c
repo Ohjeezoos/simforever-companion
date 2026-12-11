@@ -17,7 +17,9 @@ static const char sample[] =
     "[\"character\"] = {[\"name\"]=\"Fixture\",[\"guid\"]=\"Player-0-TEST\",[\"level\"]=30},\n"
     "[\"snapshots\"] = {[1] = {[\"id\"]=602,[\"build\"]={[\"build\"]=\"70245\"},[\"stats\"]={[\"intellectPos\"]=12}}},\n"
     "[\"people\"]={[\"peer\"]={[\"race\"]=\"Orc\"}}, [\"loot\"]={[\"source\"]={[\"npc\"]=5}},\n"
-    "[\"pulls\"]={{[\"at\"]=10}},[\"history\"]={[\"old\"]={[\"build\"]={[\"build\"]=\"70235\"}}},\n"
+    "[\"pulls\"]={{[\"at\"]=10,[\"own\"]={[\"localTime\"]=\"2026-12-10 11:53:20\",[\"attackPower\"]={[\"neg\"]=-5,[\"pos\"]=40},\n"
+    "  [\"weapons\"]={[\"mainHand\"]={[\"has\"]=true,[\"enchantId\"]=7099,[\"expiresMs\"]=1700000}},[\"ammo\"]={[\"slot\"]=0,[\"slotKnown\"]=false},\n"
+    "  [\"wellFed\"]={{[\"spellId\"]=1249519,[\"points\"]={1, -- [1]\n},[\"tooltip\"]={\"Attack power increased by 40.\", -- [1]\n}}}}}},[\"history\"]={[\"old\"]={[\"build\"]={[\"build\"]=\"70235\"}}},\n"
     "[\"unknownFutureField\"]={[\"text\"]=\"line\\n\\195\\169\\\"\\\\\",[\"tiny\"]=1.25e-6},\n"
     "[\"clientApi\"]={[\"issecretvalue\"]=true,[\"IsSecretValue\"]=false},\n"
     "}\r\n";
@@ -28,7 +30,7 @@ static size_t posted_bytes;
  * then the original bytes, compressed. */
 static int fake_post(const char *url, const char *body, size_t n, int record, long *status) {
     assert(strstr(url, "/v1/games/forever/probe") && record);
-    mz_ulong plain_n = 64u * 1024u * 1024u; unsigned char *plain = malloc(plain_n); assert(plain);
+    mz_ulong plain_n = CAPTURE_SOURCE_LIMIT + 1024u * 1024u; unsigned char *plain = malloc(plain_n); assert(plain);
     assert(mz_uncompress(plain, &plain_n, (const unsigned char *)body, (mz_ulong)n) == MZ_OK);
     unsigned char *nl = memchr(plain, '\n', plain_n); assert(nl);
     cJSON *head = cJSON_ParseWithLengthOpts((const char *)plain, (size_t)(nl - plain), NULL, 0); assert(head);
@@ -74,6 +76,14 @@ int main(int argc, char **argv) {
     cJSON *api = cJSON_GetObjectItemCaseSensitive(record, "clientApi");
     assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(api, "issecretvalue")));
     assert(cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(api, "IsSecretValue")));
+    /* Probe 0.47.0's pull reading travels whole. */
+    cJSON *own = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(record, "pulls"), 0), "own");
+    cJSON *hand = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(own, "weapons"), "mainHand");
+    assert(cJSON_GetObjectItemCaseSensitive(hand, "enchantId")->valuedouble == 7099);
+    assert(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(own, "attackPower"), "neg")->valuedouble == -5);
+    cJSON *fed = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(own, "wellFed"), 0);
+    assert(!strcmp(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(fed, "tooltip"), 0)->valuestring, "Attack power increased by 40."));
+    assert(cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(fed, "points"), 0)->valuedouble == 1);
     cJSON *future = cJSON_GetObjectItemCaseSensitive(record, "unknownFutureField");
     assert(!strcmp(capture_text(future, "text"), "line\né\"\\"));
     cJSON_ReplaceItemInObjectCaseSensitive(record, "people", cJSON_CreateObject());

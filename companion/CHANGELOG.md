@@ -1,3 +1,11 @@
+# 0.61.0
+
+- Bundles Simforever Probe 0.47.0: at each pull the addon also writes down
+  your own character's attack power, spell power and crit by school, the
+  temporary enchant on each weapon, your ammunition, the zone you are in and
+  the amount of the Well Fed buff you carry, readings the combat log does not
+  contain. Only your own character is read.
+
 # 0.60.0
 
 - Windows: the companion can record your PvP fights. Turn on Record PvP

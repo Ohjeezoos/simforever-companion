@@ -128,6 +128,13 @@ local apiNames = {
 	"GetNumTalentTabs", "GetNumTalents", "GetTalentInfo", "GetTalentTabInfo",
 	"C_Traits.GetConfigInfo", "C_Traits.GetTreeNodes", "C_Traits.GetNodeInfo",
 	"C_ClassTalents.GetActiveConfigID", "C_SpecializationInfo.GetClassSpecializations",
+	"GetWeaponEnchantInfo", "UnitAttackPower", "UnitRangedAttackPower", "GetSpellBonusDamage",
+	"GetSpellBonusHealing", "GetCritChance", "GetRangedCritChance", "GetSpellCritChance",
+	"GetInventorySlotInfo", "GetInventoryItemID", "GetInventoryItemCount", "GetInventoryItemLink",
+	"GetZoneText", "GetRealZoneText", "GetSubZoneText", "GetMinimapZoneText", "GetInstanceInfo",
+	"C_Map.GetBestMapForUnit", "C_Map.GetMapInfo", "C_UnitAuras.GetAuraDataByIndex",
+	"C_TooltipInfo.GetUnitBuffByAuraInstanceID", "C_TooltipInfo.GetUnitAura",
+	"C_Spell.GetSpellDescription", "GetSpellDescription", "C_Spell.GetSpellName", "GetSpellInfo", "date",
 }
 
 local function clientApi()
