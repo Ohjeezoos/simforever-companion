@@ -21,6 +21,10 @@ class BuildItemsTests(unittest.TestCase):
             text = first.decode("ascii")
             self.assertLess(text.index("{1,"), text.index("{2,"))
             self.assertIn('"' + ''.join('\\%03o' % b for b in b"Fixture quest") + '"', text)
+            origins = Path(folder) / "item-sources.json"
+            origins.write_text(json.dumps({"2": "Drops from: Fixture boss"}))
+            generate(source, out)
+            self.assertIn(''.join('\\%03o' % b for b in b"Drops from: Fixture boss"), out.read_text())
             self.assertNotIn(''.join('\\%03o' % b for b in b"never guess"), text)
 
 

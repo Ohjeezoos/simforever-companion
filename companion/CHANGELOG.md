@@ -1,3 +1,9 @@
+# 0.63.0
+
+- The saved builds window says where to get most items: boss and dungeon,
+  raid, quest, vendor, PvP reward or profession.
+- Bundles addon 0.49.0 with the redesigned saved builds window.
+
 # 0.62.0
 
 - Refresh saved builds brings the builds saved to your account into the addon.

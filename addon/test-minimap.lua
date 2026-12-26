@@ -8,7 +8,8 @@ local frames = {}
 local function widget(kind, name, parent, template)
     local w = { kind = kind, name = name, parent = parent, template = template, scripts = {}, textures = {}, shown = true }
     for _, method in ipairs({ "SetFrameStrata", "SetMovable", "EnableMouse", "RegisterForClicks", "RegisterForDrag",
-        "SetHighlightTexture", "SetJustifyH", "SetScrollChild", "SetClampedToScreen", "SetBackdrop", "SetHeight", "SetWidth", "SetColorTexture" }) do
+        "SetHighlightTexture", "SetJustifyH", "SetScrollChild", "SetClampedToScreen", "SetBackdrop", "SetHeight", "SetWidth", "SetColorTexture",
+        "SetAllPoints", "SetTexCoord", "SetTextColor", "SetJustifyV" }) do
         w[method] = function() end
     end
     function w:SetSize(width, height) self.width, self.height = width, height end
@@ -56,7 +57,7 @@ local count = 0
 for _, frame in ipairs(frames) do if frame.name == "SimforeverProbeMinimapButton" then count = count + 1 end end
 assert(count == 1, "login created a duplicate button")
 button.scripts.OnEnter()
-assert(GameTooltip.text == "Simforever Probe" and GameTooltip.lines[1] == "Left-click: saved builds")
+assert(GameTooltip.text == "Simforever Probe" and GameTooltip.lines[1] == "Left-click: saved builds and achievements")
 button.scripts.OnLeave()
 assert(not GameTooltip:IsShown())
 button.scripts.OnClick(button, "LeftButton")

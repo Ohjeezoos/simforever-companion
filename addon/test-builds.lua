@@ -11,7 +11,8 @@ local function widget()
     local w = { shown = true, scripts = {} }
     for _, key in ipairs({ "SetSize", "SetWidth", "SetHeight", "SetPoint", "SetJustifyH",
         "SetMovable", "EnableMouse", "RegisterForDrag", "SetScrollChild", "SetBackdrop",
-        "StartMoving", "StopMovingOrSizing", "SetColorTexture" }) do w[key] = function() end end
+        "StartMoving", "StopMovingOrSizing", "SetColorTexture", "SetAllPoints",
+        "SetTexCoord", "SetTextColor", "SetJustifyV" }) do w[key] = function() end end
     function w:SetScript(key, fn) self.scripts[key] = fn end
     function w:Show() self.shown = true end
     function w:Hide() self.shown = false end
@@ -56,7 +57,7 @@ C_Container = {
 }
 GetInventoryItemID = function(_, slot) if slot == 1 then return 104 end end
 GetInventoryItemCount = function() return 1 end
-GetItemInfo = function(id) if id == 104 then return "Fixture helm", nil, nil, nil, nil, nil, nil, nil, nil, "fixture-icon" end end
+GetItemInfo = function(id) if id == 104 then return "Fixture helm", nil, 3, nil, nil, nil, nil, nil, nil, "fixture-icon", nil, nil, nil, 2 end end
 SimforeverBuildData = { version = 1, items = { [101] = { name = "Fixture ring", source = "Fixture quest" },
     [102] = { source = "Fixture vendor" }, [103] = { source = "Fixture boss" } }, builds = {
     { name = "Fixture build", class = "WARRIOR", level = 60, slots = {
@@ -66,12 +67,14 @@ local build = SimforeverBuildData.builds[1]
 local rows, owned, known = ns.builds.rows(build)
 assert(#rows == 6 and owned == 2 and not known and scans == 0, "closed bank was scanned or duplicate copy counted")
 assert(rows[1].name == "Fixture helm" and rows[1].icon == "fixture-icon")
-assert(rows[2].source == "Fixture vendor" and rows[6].source == "Unknown source")
+assert(rows[2].source == "Fixture vendor" and rows[6].source == "We do not know where this one comes from yet.")
+assert(rows[1].source == "Can be traded: look for it on the Auction House.", "a tradeable item without a source")
 fire("BANKFRAME_OPENED")
 assert(scans == 0, "opening read the bank before its data events")
 fire("BAG_UPDATE")
 rows, owned, known = ns.builds.rows(build)
 assert(owned == 4 and known and scans > 0, "bank or bank bags missing")
+assert(rows[1].place == "worn" and rows[2].place == "bank" and rows[4].place == "bags", "where the item is")
 fire("BANKFRAME_CLOSED")
 local closedScans = scans
 bags[-1], bags[5] = {}, {}
@@ -128,18 +131,30 @@ SlashCmdList.SIMFOREVER_BUILDS()
 local window, button
 for _, f in ipairs(frames) do
     if f.name == "SimforeverBuildsWindow" then window = f end
-    if f.text == "Fixture build" and f.scripts.OnClick then button = f end
+    if type(f.name) == "table" and f.name.text == "Fixture build" and f.scripts.OnClick then button = f end
 end
 assert(window and window:IsShown() and button)
 button.scripts.OnClick()
 assert(window.rows[1].name.text:find("Fixture helm", 1, true))
-assert(window.rows[6].source.text == "Unknown source")
+assert(window.rows[6].source.text:find("do not know", 1, true) and window.rows[6].have.text == "Needed")
+assert(window.rows[1].check.shown and window.rows[1].have.text == "Wearing it" and not window.rows[6].check.shown, "check marks")
+assert(window.progress.text == "3 of 6 items owned" and window.needed.text == "Still needed (3)")
+window.needed.scripts.OnClick()
+assert(window.rows[3]:IsShown() and not window.rows[4]:IsShown(), "only the needed items")
+for i = 1, 3 do assert(not window.rows[i].check.shown, "an owned item among the needed") end
+window.all.scripts.OnClick()
+assert(window.rows[6]:IsShown())
+local opened = 0
+reload.achievementUI = { toggle = function() opened = opened + 1 end }
+window.achievements.scripts.OnClick()
+assert(opened == 1 and not window:IsShown(), "achievements must open from the window")
+SlashCmdList.SIMFOREVER_BUILDS()
 SlashCmdList.SIMFOREVER_BUILDS()
 assert(not window:IsShown())
 -- Empty and unsupported data both keep the window usable.
 SimforeverBuildData = { version = 999 }
 SlashCmdList.SIMFOREVER_BUILDS()
 assert(window:IsShown() and window.title.text == "Saved builds")
-assert(window.empty:IsShown() and not window.listTitle:IsShown(), "an empty list must say what to do")
+assert(window.empty:IsShown() and not window.all:IsShown(), "an empty list must say what to do")
 for _, key in ipairs(names) do _G[key] = old[key] end
 print("ok: saved build window, sources, duplicate copies, bank cache, character isolation, guarded events and legacy bags")
