@@ -12,6 +12,7 @@ import tempfile
 import zlib
 
 from addon_payload import generate
+from build_items import generate as generate_build_items
 from ui_payload import generate as generate_ui
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,6 +71,8 @@ def main():
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
     generate_ui()
+    generate_build_items()
+    subprocess.run([os.sys.executable, str(ROOT / "companion/test_build_items.py")], check=True)
     addon_version = generate(ROOT / "addon/SimforeverProbe", ROOT / "companion/probe_payload.h")
     suffix = ".exe" if args.target.startswith("windows-") else ""
     with tempfile.TemporaryDirectory(prefix="simforever-build-") as tmp:
@@ -102,6 +105,9 @@ def main():
         addon_test = tmp / ("addon-test" + suffix)
         subprocess.run(c_command(ROOT / "companion/test_addon.c", addon_test, args.target, args.version, test=True), cwd=tmp, check=True)
         subprocess.run([str(addon_test), str(tmp / "addon-checks")], check=True)
+        builds_test = tmp / ("builds-test" + suffix)
+        subprocess.run(c_command(ROOT / "companion/test_builds.c", builds_test, args.target, args.version, test=True), cwd=tmp, check=True)
+        subprocess.run([str(builds_test), str(tmp / "builds-checks")], check=True)
         discovery_test = tmp / ("discovery-test" + suffix)
         subprocess.run(c_command(ROOT / "companion/test_discovery.c", discovery_test, args.target, args.version, test=True), cwd=tmp, check=True)
         subprocess.run([str(discovery_test), str(tmp / "discovery-checks")], check=True)

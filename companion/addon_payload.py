@@ -8,6 +8,8 @@ import re
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+# Non-Lua runtime files the code loads by path (the minimap icon).
+MEDIA = ("Icon.tga",)
 
 
 def generate(source, output):
@@ -23,7 +25,7 @@ def generate(source, output):
         raise ValueError("TOC dependencies must be unique")
     if any(not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*\.lua", name) for name in names):
         raise ValueError("TOC contains an unexpected path")
-    names = [toc.name, *names, "LICENSE"]
+    names = [toc.name, *names, *MEDIA, "LICENSE"]
     rows, payloads = [], []
     for index, name in enumerate(names):
         path = source / name

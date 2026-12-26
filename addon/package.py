@@ -7,6 +7,9 @@ import re
 import subprocess
 import zipfile
 
+# Non-Lua runtime files the code loads by path (the minimap icon).
+MEDIA = ("Icon.tga",)
+
 ROOT = Path(__file__).resolve().parent
 
 
@@ -36,7 +39,7 @@ def package(source: Path, destination: Path) -> Path:
     destination.mkdir(parents=True, exist_ok=True)
     result = destination / f"SimforeverProbe-{version}.zip"
     with zipfile.ZipFile(result, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-        for name in ["SimforeverProbe.toc", *files, "LICENSE"]:
+        for name in ["SimforeverProbe.toc", *files, *MEDIA, "LICENSE"]:
             entry = zipfile.ZipInfo("SimforeverProbe/" + name, date_time=(1980, 1, 1, 0, 0, 0))
             entry.create_system = 3
             entry.external_attr = 0o100644 << 16

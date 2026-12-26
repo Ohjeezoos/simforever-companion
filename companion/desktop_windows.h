@@ -25,6 +25,7 @@
 #define SF_STATE (WM_APP + 5)
 #define SF_SYNC (WM_APP + 8)
 #define SF_ACCOUNT (WM_APP + 9)
+#define SF_BUILDS (WM_APP + 12)
 #define SF_STATUS_TIMER 1
 #define SF_ADDON_TIMER 2
 #define SF_ADDON_CHECKED (WM_APP + 10)
@@ -91,6 +92,8 @@ typedef struct {
     HFONT font, heading; HBRUSH background;
     HANDLE scan, scan_cancel, worker, sync_thread, mutex, link_thread, link_cancel;
     int linked, link_revoked;
+    HANDLE builds_thread;
+    char builds_status[192];
     char account_name[256], account_status[256], account_code[16];
     double account_points;
     CRITICAL_SECTION progress_lock;
@@ -107,6 +110,35 @@ typedef struct {
 static void desktop_render(Desktop *d);
 static void desktop_stop_worker(Desktop *d);
 static void desktop_start(Desktop *d);
+
+/* One bounded request at startup, after linking, or on an explicit refresh. */
+static cJSON *desktop_builds_fetch(const char *token, long *status) {
+    return contributor_request("device/builds", token, NULL, 0, status);
+}
+typedef struct { HWND window; char config[PATH_CAP], game[PATH_CAP]; } DesktopBuildsJob;
+static DWORD WINAPI desktop_builds_thread(void *context) {
+    DesktopBuildsJob *job = context;
+    char token[65] = {0};
+    int rc = contributor_endpoint(job->config) && contributor_load(job->config, token)
+        ? builds_sync(job->game, token, desktop_builds_fetch) : -1;
+    SecureZeroMemory(token, sizeof(token));
+    PostMessageW(job->window, SF_BUILDS, rc == 0, 0);
+    free(job); return 0;
+}
+static void desktop_refresh_builds(Desktop *d) {
+    if (!d->installed || !d->linked || d->link_revoked || no_addon || d->stopping) return;
+    if (d->builds_thread) {
+        if (WaitForSingleObject(d->builds_thread, 0) != WAIT_OBJECT_0) return;
+        CloseHandle(d->builds_thread); d->builds_thread = NULL;
+    }
+    DesktopBuildsJob *job = calloc(1, sizeof(*job)); if (!job) return;
+    job->window = d->window; strcpy(job->config, d->config); strcpy(job->game, d->game);
+    d->builds_thread = CreateThread(NULL, 0, desktop_builds_thread, job, 0, NULL);
+    if (!d->builds_thread) { free(job); strcpy(d->builds_status, "Build refresh could not start."); }
+    else strcpy(d->builds_status, "Refreshing saved builds...");
+    desktop_render(d);
+}
+
 static void desktop_account_post(Desktop *d, cJSON *model, int linked) {
     char *json = cJSON_PrintUnformatted(model); cJSON_Delete(model);
     if (json && !PostMessageW(d->window, SF_ACCOUNT, (WPARAM)linked, (LPARAM)json)) free(json);
@@ -499,6 +531,7 @@ static int desktop_install(Desktop *d) {
     }
     if (shortcuts || startup) desktop_error(d, L"The addon is installed, but a Windows shortcut could not be saved. Keep the downloaded companion to open it manually.");
     if (!d->recorder.thread) recorder_start(&d->recorder, d->config, d->game, &d->rec);
+    desktop_refresh_builds(d);
     desktop_start(d); return 0;
 }
 /* The check owns its copy of the folder, so quitting mid-check is safe. */
@@ -540,6 +573,7 @@ static void desktop_render(Desktop *d) {
     cJSON_AddBoolToObject(model, "linked", d->linked && !d->link_revoked);
     cJSON_AddStringToObject(model, "accountName", d->account_name);
     cJSON_AddStringToObject(model, "accountStatus", d->account_status);
+    cJSON_AddStringToObject(model, "buildsStatus", d->builds_status);
     cJSON_AddStringToObject(model, "accountCode", d->account_code);
     cJSON_AddNumberToObject(model, "points", d->account_points);
     cJSON_AddBoolToObject(model, "recordPvp", d->rec.enabled);
@@ -637,6 +671,7 @@ static void desktop_page_message(void *context, const char *message) {
         return;
     }
     if (!strcmp(message, "close")) { desktop_hide(d); return; }
+    if (!strcmp(message, "refresh-builds")) { desktop_refresh_builds(d); return; }
     if (!strcmp(message, "link-account")) { desktop_link_account(d); return; }
     /* The public kill pages, where the player's own page is listed once it is on. */
     if (!strcmp(message, "kill-page")) { wchar_t *url = wide(SF_ORIGIN "/kills/"); if (url) { ShellExecuteW(d->window, L"open", url, NULL, NULL, SW_SHOWNORMAL); free(url); } return; }
@@ -668,6 +703,7 @@ static void desktop_quit(Desktop *d) {
     if (d->scan) { WaitForSingleObject(d->scan, INFINITE); CloseHandle(d->scan); d->scan = NULL; }
     if (d->worker) { WaitForSingleObject(d->worker, INFINITE); CloseHandle(d->worker); d->worker = NULL; }
     if (d->sync_thread) { WaitForSingleObject(d->sync_thread, INFINITE); CloseHandle(d->sync_thread); d->sync_thread = NULL; }
+    if (d->builds_thread) { WaitForSingleObject(d->builds_thread, INFINITE); CloseHandle(d->builds_thread); d->builds_thread = NULL; }
     if (d->link_cancel) SetEvent(d->link_cancel);
     if (d->link_thread) { WaitForSingleObject(d->link_thread, INFINITE); CloseHandle(d->link_thread); d->link_thread = NULL; }
     if (d->link_cancel) { CloseHandle(d->link_cancel); d->link_cancel = NULL; }
@@ -684,6 +720,9 @@ static LRESULT CALLBACK desktop_proc(HWND window, UINT message, WPARAM wp, LPARA
     if (!d) return DefWindowProcW(window, message, wp, lp);
     if (message == d->taskbar_created && d->taskbar_created) { desktop_tray(d, NIM_ADD); return 0; }
     switch (message) {
+    case SF_BUILDS:
+        strcpy(d->builds_status, wp ? "Saved builds refreshed. Log in or /reload in WoW, then use /sfbuilds." : "Build refresh failed. Your previous builds are kept. Try again later.");
+        desktop_render(d); return 0;
     case SF_ACCOUNT: {
         char *raw = (char *)lp; cJSON *account = cJSON_Parse(raw); free(raw);
         const char *name = capture_text(account, "name"), *status = capture_text(account, "status"), *code = capture_text(account, "code");
@@ -691,7 +730,7 @@ static LRESULT CALLBACK desktop_proc(HWND window, UINT message, WPARAM wp, LPARA
             if (name) snprintf(d->account_name, sizeof(d->account_name), "%s", name);
             cJSON *points = cJSON_GetObjectItemCaseSensitive(account, "points"); if (cJSON_IsNumber(points)) d->account_points = points->valuedouble;
             strcpy(d->account_status, "Accepted new logs earn points automatically."); d->account_code[0] = 0;
-            if (wp == 1) { desktop_stop_worker(d); d->linked = 1; d->link_revoked = 0; desktop_start(d); }
+            if (wp == 1) { desktop_stop_worker(d); d->linked = 1; d->link_revoked = 0; desktop_start(d); desktop_refresh_builds(d); }
         } else {
             if (wp == 3) d->link_revoked = 1;
             if (status) snprintf(d->account_status, sizeof(d->account_status), "%s", status);

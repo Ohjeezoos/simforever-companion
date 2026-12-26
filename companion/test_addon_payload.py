@@ -1,5 +1,6 @@
 from pathlib import Path
 import hashlib
+import re
 import shutil
 import tempfile
 import unittest
@@ -25,9 +26,14 @@ class AddonPayloadTests(unittest.TestCase):
         self.assertNotIn("DEVELOPER.md", text)
         self.assertNotIn("private.env", text)
         toc = (self.source / "SimforeverProbe.toc").read_text()
-        names = ["SimforeverProbe.toc", *[line for line in toc.splitlines() if line and not line.startswith("#")], "LICENSE"]
-        for name in names:
-            self.assertIn(hashlib.sha256((self.source / name).read_bytes()).hexdigest(), text)
+        names = ["SimforeverProbe.toc", *[line for line in toc.splitlines() if line and not line.startswith("#")], "Icon.tga", "LICENSE"]
+        for index, name in enumerate(names):
+            data = (self.source / name).read_bytes()
+            self.assertIn(f'{{"{name}", sf_probe_{index}, {len(data)}, "{hashlib.sha256(data).hexdigest()}"}}', text)
+            array = re.search(rf"static const unsigned char sf_probe_{index}\[\] = \{{(.*?)\}};", text, re.S)
+            self.assertIsNotNone(array, name)
+            embedded = bytes(int(value, 16) for value in re.findall(r"0x([0-9a-f]{2})", array[1]))
+            self.assertEqual(embedded, data, name)
 
     def test_bad_dependencies_and_mismatched_version_fail(self):
         toc = self.source / "SimforeverProbe.toc"

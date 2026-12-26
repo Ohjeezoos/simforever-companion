@@ -455,6 +455,7 @@ fallback:
 
 #include "capture.h"
 #include "addon.h"
+#include "builds.h"
 #ifdef _WIN32
 static int contributor_load(const char *dir, char secret[65]);
 #endif

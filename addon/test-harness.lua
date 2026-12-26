@@ -1,3 +1,4 @@
+local addonRoot = (arg[0]:match("^(.*[/])") or "")
 -- Runs the addon outside the game against stubbed client APIs, so a syntax or
 -- runtime error is caught before it reaches a play session.
 local events = {}
@@ -194,8 +195,8 @@ local function run(during, seed, passive)
 	events, frames, ns, SimforeverProbeDB, asked, gameMessages = {}, {}, {}, seed, {}, {}
 	resetPopup()
 	logging, cvars, loggingCalls = false, {}, 0
-	for _, file in ipairs({ "Secret.lua", "Core.lua", "Stats.lua", "ItemIDs.lua", "Items.lua", "Collection.lua", "Combat.lua", "Sheet.lua", "Kills.lua", "Battlegrounds.lua", "Wealth.lua", "Titles.lua", "Transmog.lua", "AchievementData.lua", "Achievements.lua", "AchievementUI.lua", "Export.lua" }) do
-		assert(loadfile("SimforeverProbe/" .. file))(ADDON, ns)
+	for _, file in ipairs({ "Secret.lua", "Core.lua", "Stats.lua", "ItemIDs.lua", "Items.lua", "Collection.lua", "Combat.lua", "Sheet.lua", "Kills.lua", "Battlegrounds.lua", "Wealth.lua", "Titles.lua", "Transmog.lua", "AchievementData.lua", "Achievements.lua", "AchievementUI.lua", "Export.lua", "BuildData.lua", "Builds.lua", "Minimap.lua" }) do
+		assert(loadfile(addonRoot .. "SimforeverProbe/" .. file))(ADDON, ns)
 	end
 	fire("ADDON_LOADED", ADDON)
 	fire("PLAYER_LOGIN")
@@ -341,7 +342,7 @@ print("ok: hidden in a fight, read again once it ends")
 -- Fifth pass: the addon must not ask to watch for blocked actions. Registering
 -- that event is itself an action the client refuses, which is what raised the
 -- warning on every login and cost the combat log its registration.
-local watcher = io.open("SimforeverProbe/Secret.lua"):read("a")
+local watcher = io.open(addonRoot .. "SimforeverProbe/Secret.lua"):read("a")
 assert(not watcher:find("RegisterEvent, f, \"ADDON_ACTION"), "the addon still asks to watch blocked actions")
 local _, db5 = run()
 assert(db5.clientApi.watchesBlockedActions == false, "the addon still claims to watch blocked actions")
@@ -406,7 +407,7 @@ print("ok: a refused action is caught by name, " .. db9.forbidden[1].func)
 -- addon runs, which is what happened: the logging worked and the addon kept
 -- switching it back.
 do
-  local probe = io.open("SimforeverProbe/Combat.lua"):read("a")
+  local probe = io.open(addonRoot .. "SimforeverProbe/Combat.lua"):read("a")
   assert(not probe:find("SlashCmdList"),
     "the addon reaches for a toggle to set a state")
 end
@@ -1350,8 +1351,8 @@ do
     UI.category = ns3.ACHIEVEMENTS[earned].cat
     UI.refresh()
     assert(scrollChild and width[scrollChild], "the scroll child has no width")
-    -- The 504 wide pane's scroll frame is inset 6 on the left and 26 on the right.
-    assert(width[scrollChild] <= 504 - 6 - 26, "the scroll child is wider than its scroll frame")
+    -- The scroll frame is inset 4 on the left of its pane; the bar stands outside.
+    assert(width[scrollChild] <= width[UI.frame.pane] - 4, "the scroll child is wider than its scroll frame")
     assert(#UI.frame.rows > 0, "the category drew no rows")
     for _, row in ipairs(UI.frame.rows) do
         assert(width[row] and width[row] <= width[scrollChild], "a row is wider than the scroll child")
@@ -1724,3 +1725,6 @@ do
     end)
     print("ok: hidden in combat, the sheet keeps nothing hidden, reads no auras and reads again at rest")
 end
+
+assert(loadfile(addonRoot .. "test-builds.lua"))(addonRoot)
+assert(loadfile(addonRoot .. "test-minimap.lua"))(addonRoot)

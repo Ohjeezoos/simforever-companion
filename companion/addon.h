@@ -134,6 +134,10 @@ static void addon_remove_stage(const char *stage) {
 static int addon_matches(const char *dir) {
     for (size_t i = 0; i < sizeof(sf_probe_files) / sizeof(*sf_probe_files); ++i) {
         const AddonFile *file = &sf_probe_files[i]; char path[PATH_CAP];
+        if (!strcmp(file->name, "BuildData.lua")) {
+            if (addon_join(path, dir, file->name) || addon_kind(path) != 1) return 0;
+            continue;
+        }
         Release r = {0}; r.size = file->size; strcpy(r.hash, file->hash);
         if (addon_join(path, dir, file->name) || addon_kind(path) != 1 || verify(path, &r)) return 0;
     }
@@ -194,6 +198,13 @@ static int addon_install(const char *game) {
         if (failed) goto done;
     }
     if (!addon_matches(stage)) goto done;
+    if (exists && !addon_join(file_path, installed, "BuildData.lua") && addon_kind(file_path) != 0) {
+        if (addon_kind(file_path) != 1) goto done;
+        size_t length = 0; char *data = capture_read_limit(file_path, &length, 2u * 1024u * 1024u);
+        if (!data) goto done;
+        int failed = addon_join(file_path, stage, "BuildData.lua") || capture_atomic(file_path, data, length);
+        free(data); if (failed) goto done;
+    }
     if (exists) {
         snprintf(suffix, sizeof(suffix), ".SimforeverProbe.backup-%s-%lu-%lld", current, process_id(), (long long)time(NULL));
         if (addon_join(backup, addons, suffix) || addon_move(installed, backup)) goto done;

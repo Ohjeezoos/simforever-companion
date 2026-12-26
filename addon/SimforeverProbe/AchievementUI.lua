@@ -9,11 +9,11 @@ ns.achievementUI = UI
 
 local ART = "Interface\\AchievementFrame\\"
 local FILTERS = { "All", "Completed", "Incomplete" }
--- The achievements pane, and the scroll frame inset 6 on the left and 26 on
--- the right for its bar; a row is as wide as what the scroll frame shows.
-local PANE_W = 504
-local ROW_W, ROW_H = PANE_W - 6 - 26, 84
-local CATS_W = 175
+-- The reference has two widths for each pane: narrow beside a scroll bar, wide
+-- without one. At most 17 categories show at once and 18 fit, so theirs is wide.
+local SUMMARY_W, SCROLL_W, FULL_W = 529, 504, 530
+local ROW_W, ROW_H = SCROLL_W - 8, 84
+local CATS_W = 197
 
 local function font(name, fallback)
 	return (_G[name] and name) or fallback
@@ -350,6 +350,8 @@ local function summaryBar(parent, w)
 	bar:SetSize(w or 234, 21)
 	bar:SetStatusBarTexture("Interface\\PaperDollInfoFrame\\UI-Character-Skills-Bar")
 	bar:SetStatusBarColor(0, 1, 0)
+	local fill = bar.GetStatusBarTexture and bar:GetStatusBarTexture()
+	if fill and fill.SetDrawLayer then fill:SetDrawLayer("BORDER") end
 	local fillbg = tex(bar, "BACKGROUND")
 	fillbg:SetAllPoints()
 	fillbg:SetColorTexture(0, 0, 0, 0.5)
@@ -492,6 +494,8 @@ local function build()
 	parch:SetWidth(195)
 	parch:SetPoint("TOPLEFT", 25, -23)
 	parch:SetPoint("BOTTOMLEFT", 25, 23)
+	-- Forever's file holds two parchments side by side; the left is WotLK's.
+	parch:SetTexCoord(0, 0.5, 0, 1)
 	local cats = CreateFrame("Frame", nil, f, backdropTemplate())
 	cats:SetWidth(CATS_W)
 	cats:SetPoint("TOPLEFT", 21, -19)
@@ -500,24 +504,45 @@ local function build()
 		cats:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, edgeSize = 16, tileSize = 16,
 			insets = { left = 5, right = 5, top = 5, bottom = 5 } })
 	end
-	local mark = tex(f, "OVERLAY", ART .. "UI-Achievement-AchievementWatermark", 256, 256)
+	local mark = tex(f, "OVERLAY", ART .. "UI-Achievement-AchievementWatermark", 167, 256, 0, 167 / 256, 0, 1)
 	mark:SetPoint("BOTTOMLEFT", parch, "BOTTOMLEFT")
 	f.cats, f.catButtons = cats, {}
 
 	-- Achievements on the right.
-	local pane = CreateFrame("Frame", nil, f, backdropTemplate())
-	pane:SetSize(PANE_W, 440)
-	pane:SetPoint("TOPLEFT", cats, "TOPRIGHT", 22, 0)
+	local pane = CreateFrame("Frame", nil, f)
+	pane:SetSize(SUMMARY_W, 461)
+	pane:SetPoint("TOPLEFT", cats, "TOPRIGHT", 0, 0)
 	pane:SetPoint("BOTTOM", cats, "BOTTOM")
-	local paneBg = tex(pane, "BACKGROUND", ART .. "UI-Achievement-AchievementBackground")
-	paneBg:SetAllPoints()
-	if pane.SetBackdrop then
-		pane:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, edgeSize = 16, tileSize = 16,
+	-- Two parchments again, one above the other; the upper is WotLK's.
+	local paneBg = tex(pane, "BACKGROUND", ART .. "UI-Achievement-AchievementBackground", nil, nil, 0, 1, 0, 0.5)
+	paneBg:SetPoint("TOPLEFT", 3, -3)
+	paneBg:SetPoint("BOTTOMRIGHT", -3, 3)
+	-- The list page is darkened; the summary is not.
+	f.shade = tex(pane, "ARTWORK")
+	f.shade:SetPoint("TOPLEFT", paneBg)
+	f.shade:SetPoint("BOTTOMRIGHT", paneBg)
+	f.shade:SetColorTexture(0, 0, 0, 0.75)
+	local edge = CreateFrame("Frame", nil, pane, backdropTemplate())
+	edge:SetAllPoints()
+	edge:EnableMouse(false)
+	if edge.SetBackdrop then
+		edge:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, edgeSize = 16, tileSize = 16,
 			insets = { left = 5, right = 5, top = 5, bottom = 5 } })
+		edge:SetBackdropBorderColor(1, 0.675, 0.125, 1)
+		if cats.SetBackdropBorderColor then cats:SetBackdropBorderColor(1, 0.675, 0.125, 1) end
 	end
 	local scroll = CreateFrame("ScrollFrame", "SimforeverAchievementScroll", pane, "UIPanelScrollFrameTemplate")
-	scroll:SetPoint("TOPLEFT", 6, -6)
-	scroll:SetPoint("BOTTOMRIGHT", -26, 6)
+	scroll:SetPoint("TOPLEFT", 4, -3)
+	scroll:SetPoint("BOTTOMRIGHT", 0, 5)
+	-- Its bar stands outside the pane, in the 26 the narrow pane leaves free.
+	local slider = scroll.ScrollBar or _G.SimforeverAchievementScrollScrollBar
+	if type(slider) ~= "table" then slider = nil end
+	if slider then
+		slider:ClearAllPoints()
+		slider:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 4, -20)
+		slider:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 4, 16)
+	end
+	f.slider = slider or false
 	local list = CreateFrame("Frame", nil, scroll)
 	list:SetSize(ROW_W, 400)
 	scroll:SetScrollChild(list)
@@ -531,8 +556,8 @@ local function build()
 	local function banner(text, y)
 		local h = CreateFrame("Frame", nil, summary)
 		h:SetHeight(20)
-		h:SetPoint("TOPLEFT", 25, y)
-		h:SetPoint("TOPRIGHT", -25, y)
+		h:SetPoint("TOPLEFT", 5, y)
+		h:SetPoint("TOPRIGHT", -5, y)
 		local t = tex(h, "BACKGROUND", ART .. "UI-Achievement-RecentHeader", nil, nil, 0, 1, 0, 0.71875)
 		t:SetPoint("TOPLEFT", -20, 0)
 		t:SetPoint("BOTTOMRIGHT", 20, 0)
@@ -546,8 +571,8 @@ local function build()
 	for i = 1, 4 do
 		local r = CreateFrame("Frame", nil, summary, backdropTemplate())
 		r:SetHeight(48)
-		r:SetPoint("TOPLEFT", summary.recentHeader, "BOTTOMLEFT", 0, 2 - (i - 1) * 51)
-		r:SetPoint("TOPRIGHT", summary.recentHeader, "BOTTOMRIGHT", 0, 2 - (i - 1) * 51)
+		r:SetPoint("TOPLEFT", summary.recentHeader, "BOTTOMLEFT", 18, 2 - (i - 1) * 45)
+		r:SetPoint("TOPRIGHT", summary.recentHeader, "BOTTOMRIGHT", -18, 2 - (i - 1) * 45)
 		if r.SetBackdrop then
 			r:SetBackdrop({ edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, edgeSize = 16 })
 			r:SetBackdropBorderColor(0.7, 0.15, 0.05, 0.5)
@@ -566,12 +591,15 @@ local function build()
 		r.name = r:CreateFontString(nil, "OVERLAY", font("GameFontHighlightMedium", "GameFontHighlight"))
 		r.name:SetSize(260, 20)
 		r.name:SetPoint("TOP", bar, "TOP", 0, 0)
+		r.name:SetWordWrap(false)
 		r.date = r:CreateFontString(nil, "OVERLAY", font("AchievementDateFont", "GameFontNormalSmall"))
 		r.date:SetSize(100, 14)
 		r.date:SetJustifyH("RIGHT")
 		r.date:SetPoint("TOPRIGHT", -63, -8)
 		r.desc = r:CreateFontString(nil, "OVERLAY", font("AchievementDescriptionFont", "GameFontHighlightSmall"))
-		r.desc:SetSize(380, 13)
+		-- 10 short of the reference's 380: Forever's text runs under the shield.
+		r.desc:SetSize(370, 13)
+		r.desc:SetWordWrap(false)
 		r.desc:SetPoint("TOP", 0, -30)
 		r.desc:SetTextColor(0, 0, 0, 1)
 		r.desc:SetShadowOffset(0, 0)
@@ -595,9 +623,9 @@ local function build()
 	summary.empty = summary:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	summary.empty:SetPoint("TOP", 0, -70)
 	summary.empty:SetText("You have not earned any of these achievements yet.")
-	summary.overviewHeader = banner("Progress Overview", -248)
-	summary.total = summaryBar(summary, 470)
-	summary.total:SetPoint("TOP", summary.overviewHeader, "BOTTOM", 0, -8)
+	summary.overviewHeader = banner("Progress Overview", -238)
+	summary.total = summaryBar(summary, 488)
+	summary.total:SetPoint("TOP", summary.overviewHeader, "BOTTOM", 0, -6)
 	summary.bars = {}
 	f.pane = pane
 
@@ -688,7 +716,7 @@ local function layoutSummary(f)
 		local e, t = tally(c.id)
 		earned, total = earned + e, total + t
 		bar:ClearAllPoints()
-		bar:SetPoint("TOPLEFT", f.summary, "TOPLEFT", 18 + ((i - 1) % 2) * 254, -310 - math.floor((i - 1) / 2) * 30)
+		bar:SetPoint("TOPLEFT", f.summary.total, "BOTTOMLEFT", ((i - 1) % 2) * 254, -24 - math.floor((i - 1) / 2) * 35)
 		bar:SetMinMaxValues(0, math.max(t, 1))
 		bar:SetValue(e)
 		bar.label:SetText(c.name)
@@ -711,6 +739,8 @@ function UI.refresh()
 	layoutCategories(f)
 	if UI.category == "summary" then
 		f.scroll:Hide()
+		f.shade:Hide()
+		f.pane:SetWidth(SUMMARY_W)
 		f.summary:Show()
 		f.filter:Hide()
 		f.filterInset:Hide()
@@ -719,6 +749,7 @@ function UI.refresh()
 	end
 	f.summary:Hide()
 	f.scroll:Show()
+	f.shade:Show()
 	f.filter:Show()
 	f.filterInset:Show()
 	for _, row in ipairs(f.rows) do row:Hide() end
@@ -726,13 +757,19 @@ function UI.refresh()
 	for i, id in ipairs(shown(UI.category, UI.filter)) do
 		local row = f.rows[i] or newRow(f.list)
 		f.rows[i] = row
-		row:SetWidth(ROW_W)
 		row:ClearAllPoints()
 		row:SetPoint("TOPLEFT", f.list, "TOPLEFT", 0, -y)
 		y = y + fill(row, id) + 2
 		row:Show()
 	end
 	f.list:SetHeight(math.max(y, 1))
+	-- A list that fits has no bar and takes the bar's room too.
+	local long = y > 461 - 8
+	local width = (long and SCROLL_W or FULL_W) - 8
+	f.pane:SetWidth(width + 8)
+	f.list:SetWidth(width)
+	for _, row in ipairs(f.rows) do row:SetWidth(width) end
+	if f.slider then f.slider:SetShown(long) end
 end
 
 function UI.toggle(category)

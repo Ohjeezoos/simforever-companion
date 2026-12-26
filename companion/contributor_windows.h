@@ -84,7 +84,7 @@ static cJSON *contributor_request_kill(const char *path, const char *token, FILE
         char buf[4096]; DWORD n = 0;
         if (GetTickCount64() > deadline || !WinHttpReadData(req, buf, sizeof(buf), &n)) goto done;
         if (!n) break;
-        if (response.n + n > 65536 || cb_add(&response, buf, n)) goto done;
+        if (response.n + n > (!strcmp(path, "device/builds") ? 1048576u : 65536u) || cb_add(&response, buf, n)) goto done;
     }
     if (response.s) result = cJSON_ParseWithLengthOpts(response.s, response.n + 1, NULL, 1);
 done:

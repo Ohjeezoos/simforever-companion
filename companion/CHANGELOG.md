@@ -1,3 +1,9 @@
+# 0.62.0
+
+- Refresh saved builds brings the builds saved to your account into the addon.
+- Bundles addon 0.48.0 with the saved builds window, its minimap button and the
+  reworked achievement window.
+
 # 0.61.0
 
 - Bundles Simforever Probe 0.47.0: at each pull the addon also writes down
