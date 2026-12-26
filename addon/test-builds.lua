@@ -144,6 +144,11 @@ assert(window.rows[3]:IsShown() and not window.rows[4]:IsShown(), "only the need
 for i = 1, 3 do assert(not window.rows[i].check.shown, "an owned item among the needed") end
 window.all.scripts.OnClick()
 assert(window.rows[6]:IsShown())
+local reloads, oldReload = 0, ReloadUI
+ReloadUI = function() reloads = reloads + 1 end
+window.reload.scripts.OnClick()
+ReloadUI = oldReload
+assert(reloads == 1, "the button must load new builds")
 local opened = 0
 reload.achievementUI = { toggle = function() opened = opened + 1 end }
 window.achievements.scripts.OnClick()

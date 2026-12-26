@@ -32,6 +32,8 @@
 /* A running companion's own update: checked every few hours, and once one is
  * verified the host quits and starts it in the background. */
 #define SF_UPDATE_TIMER 3
+#define SF_BUILDS_TIMER 4
+#define SF_BUILDS_EVERY 60 /* seconds */
 #define SF_UPDATE_READY (WM_APP + 11)
 static char desktop_restart_path[PATH_CAP];
 static volatile LONG desktop_update_checking;
@@ -93,7 +95,7 @@ typedef struct {
     HANDLE scan, scan_cancel, worker, sync_thread, mutex, link_thread, link_cancel;
     int linked, link_revoked;
     HANDLE builds_thread;
-    char builds_status[192];
+    char builds_status[192]; int builds_failed;
     char account_name[256], account_status[256], account_code[16];
     double account_points;
     CRITICAL_SECTION progress_lock;
@@ -111,7 +113,8 @@ static void desktop_render(Desktop *d);
 static void desktop_stop_worker(Desktop *d);
 static void desktop_start(Desktop *d);
 
-/* One bounded request at startup, after linking, or on an explicit refresh. */
+/* One bounded request at startup, after linking, and every minute while open.
+   The file is only rewritten when the account's builds changed. */
 static cJSON *desktop_builds_fetch(const char *token, long *status) {
     return contributor_request("device/builds", token, NULL, 0, status);
 }
@@ -135,8 +138,7 @@ static void desktop_refresh_builds(Desktop *d) {
     job->window = d->window; strcpy(job->config, d->config); strcpy(job->game, d->game);
     d->builds_thread = CreateThread(NULL, 0, desktop_builds_thread, job, 0, NULL);
     if (!d->builds_thread) { free(job); strcpy(d->builds_status, "Build refresh could not start."); }
-    else strcpy(d->builds_status, "Refreshing saved builds...");
-    desktop_render(d);
+    if (!d->builds_thread) desktop_render(d);
 }
 
 static void desktop_account_post(Desktop *d, cJSON *model, int linked) {
@@ -532,6 +534,7 @@ static int desktop_install(Desktop *d) {
     if (shortcuts || startup) desktop_error(d, L"The addon is installed, but a Windows shortcut could not be saved. Keep the downloaded companion to open it manually.");
     if (!d->recorder.thread) recorder_start(&d->recorder, d->config, d->game, &d->rec);
     desktop_refresh_builds(d);
+    SetTimer(d->window, SF_BUILDS_TIMER, SF_BUILDS_EVERY * 1000, NULL);
     desktop_start(d); return 0;
 }
 /* The check owns its copy of the folder, so quitting mid-check is safe. */
@@ -721,7 +724,9 @@ static LRESULT CALLBACK desktop_proc(HWND window, UINT message, WPARAM wp, LPARA
     if (message == d->taskbar_created && d->taskbar_created) { desktop_tray(d, NIM_ADD); return 0; }
     switch (message) {
     case SF_BUILDS:
-        strcpy(d->builds_status, wp ? "Saved builds refreshed. Log in or /reload in WoW, then use /sfbuilds." : "Build refresh failed. Your previous builds are kept. Try again later.");
+        if (d->builds_status[0] && d->builds_failed == !wp) return 0;
+        d->builds_failed = !wp;
+        strcpy(d->builds_status, wp ? "Your saved builds sync to the addon automatically." : "Saved builds could not sync. Trying again by itself.");
         desktop_render(d); return 0;
     case SF_ACCOUNT: {
         char *raw = (char *)lp; cJSON *account = cJSON_Parse(raw); free(raw);
@@ -825,6 +830,7 @@ static LRESULT CALLBACK desktop_proc(HWND window, UINT message, WPARAM wp, LPARA
         free(found); return 0;
     }
     case WM_TIMER:
+        if (wp == SF_BUILDS_TIMER) { desktop_refresh_builds(d); return 0; }
         if (wp == SF_UPDATE_TIMER) {
             if (!InterlockedCompareExchange(&desktop_update_checking, 1, 0)) {
                 HANDLE t = CreateThread(NULL, 0, desktop_update_thread, window, 0, NULL);

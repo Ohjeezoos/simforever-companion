@@ -94,8 +94,12 @@ static inline int builds_write(const char *game, const cJSON *reply) {
     if (flock(lock, LOCK_EX | LOCK_NB)) { close(lock); goto done; }
 #endif
     if (!addon_join(dir, game, "Interface/AddOns/SimforeverProbe") && addon_kind(dir) == 2 &&
-        !addon_join(path, dir, "BuildData.lua") && (addon_kind(path) == 0 || addon_kind(path) == 1))
-        rc = capture_atomic(path, out.s, out.n);
+        !addon_join(path, dir, "BuildData.lua") && (addon_kind(path) == 0 || addon_kind(path) == 1)) {
+        size_t n = 0;
+        char *now = capture_read_limit(path, &n, SF_BUILDS_LIMIT);
+        rc = now && n == out.n && !memcmp(now, out.s, n) ? 0 : capture_atomic(path, out.s, out.n);
+        free(now);
+    }
 #ifdef _WIN32
     CloseHandle(lock);
 #else

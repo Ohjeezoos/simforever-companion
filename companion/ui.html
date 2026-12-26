@@ -186,7 +186,6 @@
 </section>
 <footer id="mainFooter">
   <span id="buildsStatus" role="status"></span>
-  <button class="link" id="buildsRefresh" data-action="refresh-builds" hidden>Refresh saved builds</button>
   <button class="link" id="settingsLink" data-action="settings">Data and startup settings</button>
   <button class="link" id="killsLink" data-action="kill-page" hidden>My kill page</button>
   <button class="link" id="accountLink" data-action="link-account" hidden>Link account</button>
@@ -208,7 +207,6 @@
     byId('main').hidden = settingsOpen;
     byId('settings').hidden = !settingsOpen;
     byId('mainFooter').hidden = settingsOpen;
-    byId('buildsRefresh').hidden = !next.installed || !next.linked;
     byId('buildsStatus').textContent = next.buildsStatus || '';
     byId('accountLink').hidden = !next.installed;
     byId('accountLink').textContent = next.linked ? 'Contributions' : 'Link account';

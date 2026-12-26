@@ -378,6 +378,15 @@ function B.toggle()
             window:Hide()
             if ns.achievementUI and not (ns.achievementUI.frame and ns.achievementUI.frame:IsShown()) then ns.achievementUI.toggle() end
         end)
+        -- The game reads addon files at login or on a reload, and nothing but a click may start one.
+        window.reload = CreateFrame("Button", nil, window, "UIPanelButtonTemplate")
+        window.reload:SetSize(130, 24)
+        window.reload:SetPoint("TOPRIGHT", -170, -14)
+        window.reload:SetText("Load new builds")
+        window.reload:SetScript("OnClick", function()
+            local reload = type(ReloadUI) == "function" and ReloadUI or type(C_UI) == "table" and C_UI.Reload
+            if reload then reload() end
+        end)
         local line = block(window, "ARTWORK", 1, 0.82, 0, 0.35)
         line:SetSize(796, 1)
         line:SetPoint("TOPLEFT", 22, -44)
@@ -404,8 +413,8 @@ function B.toggle()
         window.done:SetText("You own every item in this build.")
         window.empty = label(window, 210, -210, 420, "GameFontHighlight")
         window.empty:SetText("No saved builds yet.\n\n1. Open the build planner on simforever.ohjeez.eu and sign in.\n\n"
-            .. "2. Save a build.\n\n3. In the Simforever companion, choose Refresh saved builds.\n\n"
-            .. "4. Type /reload here.")
+            .. "2. Save a build. The Simforever companion brings it here while it is running.\n\n"
+            .. "3. It shows up the next time you log in, or when you press Load new builds.")
         window.list = scroll(window, 24, -56, LIST_W, 530)
         window.body = scroll(window, 270, -166, ROW_W, 450)
         if ns.minimap then pcall(ns.minimap.addVisibilityControl, window) end

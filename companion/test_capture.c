@@ -192,6 +192,35 @@ int main(int argc, char **argv) {
     collector.poll = 0; capture_tick(&collector, fake_post); assert(attempts == before + 4);
     collector.poll = 0; capture_tick(&collector, fake_post); assert(attempts == before + 4);
     capture_close(&collector);
+    /* A full store gives up the oldest copy the server confirmed, keeps its
+     * receipt so it is not sent again, and never gives up an unsent one. */
+    {
+        char queue[PATH_CAP]; assert(!path_join(queue, retry_dir, "recordings"));
+        const char *url = SF_ORIGIN "/v1/games/forever/probe";
+        collector.url = url; strcpy(collector.queue, queue);
+        const char *third = "SimforeverProbeDB={version='0.33.0',third={}}";
+        assert(!capture_files(queue, &files) && files.count == 2);
+        for (size_t i = 0; i < 2; ++i) assert(capture_acked(&collector, files.names[i]));
+        char kept[80]; strcpy(kept, files.names[1]); capture_files_free(&files);
+        char ack[PATH_CAP]; assert(!capture_ack_path(&collector, kept, url, ack)); remove_file(ack); /* now unsent */
+        assert(!capture_atomic(source, third, strlen(third))); used = CAPTURE_QUOTA;
+        assert(!capture_enqueue(&collector, source, &used) && used <= CAPTURE_QUOTA);
+        assert(!capture_files(queue, &files) && files.count == 2); int found_kept = 0;
+        for (size_t i = 0; i < 2; ++i) found_kept |= !strcmp(files.names[i], kept);
+        assert(found_kept); capture_files_free(&files);
+        const char *fourth = "SimforeverProbeDB={version='0.33.0',fourth={}}";
+        assert(!capture_atomic(source, fourth, strlen(fourth))); used = CAPTURE_QUOTA;
+        assert(capture_enqueue(&collector, source, &used) == -1);
+        assert(!capture_files(queue, &files) && files.count == 2); capture_files_free(&files);
+        /* The dropped recording is still known as sent. */
+        used = 0; int still = 0;
+        const char *again[] = {sample, changed};
+        for (int i = 0; i < 2; ++i) {
+            assert(!capture_atomic(source, again[i], strlen(again[i])) && !capture_enqueue(&collector, source, &used));
+        }
+        assert(!capture_files(queue, &files)); still = (int)files.count; capture_files_free(&files); assert(still == 2);
+        collector.url = NULL;
+    }
     /* No watch list: the probe file under the game folder's accounts is found. */
     static char wow[PATH_CAP], wtf[PATH_CAP], accounts[PATH_CAP], account[PATH_CAP], saved[PATH_CAP], probe[PATH_CAP];
     assert(!path_join(wow, dir, "wow") && !path_join(wtf, wow, "WTF") && !path_join(accounts, wtf, "Account") &&

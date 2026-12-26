@@ -27,6 +27,7 @@
 #include <signal.h>
 #ifndef _WIN32
 #include <dirent.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #endif
 #define CAPTURE_LIMIT (16u * 1024u * 1024u)
@@ -331,6 +332,7 @@ typedef struct {
 #else
     int lock;
 #endif
+    const char *url; /* where this tick's recordings go, set by capture_tick */
 } CaptureCollector;
 
 static cJSON *capture_config(const char *dir) {
@@ -625,6 +627,49 @@ static int capture_files(const char *dir, CaptureFiles *out) {
     if (out->count) qsort(out->names, out->count, sizeof(*out->names), capture_name_compare);
     return rc;
 }
+static int capture_ack_path(CaptureCollector *c, const char *name, const char *url, char *out) {
+    char hash[65], file[160];
+    if (capture_hash_bytes(url, strlen(url), hash)) return -1;
+    snprintf(file, sizeof(file), "%.64s-%s.ack", name, hash);
+    return path_join(out, c->queue, file);
+}
+static int capture_acked(CaptureCollector *c, const char *name) {
+    char ack[PATH_CAP]; if (!c->url || capture_ack_path(c, name, c->url, ack)) return 0;
+    FILE *f = open_file(ack, "rb"); if (!f) return 0;
+    fclose(f); return 1;
+}
+static uint64_t capture_modified(const char *path) {
+#ifdef _WIN32
+    wchar_t *w = wide_path(path); WIN32_FILE_ATTRIBUTE_DATA info = {0};
+    int ok = w && GetFileAttributesExW(w, GetFileExInfoStandard, &info); free(w);
+    return ok ? ((uint64_t)info.ftLastWriteTime.dwHighDateTime << 32) | info.ftLastWriteTime.dwLowDateTime : UINT64_MAX;
+#else
+    struct stat st; return stat(path, &st) ? UINT64_MAX : (uint64_t)st.st_mtime;
+#endif
+}
+/* Drops the oldest local copies the server has confirmed storing, until `size`
+   fits. Their .ack files stay, so nothing is sent twice. Unsent recordings are
+   never touched. */
+static int capture_make_room(CaptureCollector *c, uint64_t size, uint64_t *used) {
+    CaptureFiles files; if (size > CAPTURE_QUOTA || capture_files(c->queue, &files)) return -1;
+    while (*used > CAPTURE_QUOTA || size > CAPTURE_QUOTA - *used) {
+        size_t oldest = files.count; uint64_t when = UINT64_MAX; char path[PATH_CAP];
+        for (size_t i = 0; i < files.count; ++i) {
+            if (!*files.names[i] || path_join(path, c->queue, files.names[i])) continue;
+            uint64_t at = capture_modified(path);
+            if (at < when && capture_acked(c, files.names[i])) { oldest = i; when = at; }
+        }
+        if (oldest == files.count || path_join(path, c->queue, files.names[oldest])) break;
+        FILE *f = open_file(path, "rb"); uint64_t freed = 0;
+        int rc = !f || file_size(f, &freed); if (f) fclose(f);
+        if (!rc) remove_file(path);
+        *files.names[oldest] = 0;
+        f = rc ? NULL : open_file(path, "rb");
+        if (f) fclose(f); else if (!rc) *used -= freed < *used ? freed : *used;
+    }
+    capture_files_free(&files);
+    return *used <= CAPTURE_QUOTA && size <= CAPTURE_QUOTA - *used ? 0 : -1;
+}
 static int capture_enqueue(CaptureCollector *c, const char *source, uint64_t *used) {
     size_t n = 0, check_n = 0; char *raw = capture_read_limit(source, &n, CAPTURE_SOURCE_LIMIT); if (!raw) return -1;
     char *check = capture_read_limit(source, &check_n, CAPTURE_SOURCE_LIMIT);
@@ -638,8 +683,9 @@ static int capture_enqueue(CaptureCollector *c, const char *source, uint64_t *us
     if (path_join(path, c->queue, name)) { free(raw); free(json); return -1; }
     FILE *existing = open_file(path, "rb");
     if (existing) { fclose(existing); free(raw); free(json); return 0; }
-    if (*used > CAPTURE_QUOTA || size > CAPTURE_QUOTA - *used) {
-        capture_note(c, "Recording archive is full; pending evidence was retained. Archive acknowledged files to free space.");
+    if (json && capture_acked(c, name)) { free(raw); free(json); return 0; }
+    if ((*used > CAPTURE_QUOTA || size > CAPTURE_QUOTA - *used) && capture_make_room(c, size, used)) {
+        capture_note(c, "Recording store is full of recordings that are not uploaded yet; they are kept and new ones wait.");
         free(raw); free(json); return -1;
     }
     int rc = capture_atomic(path, data, size);
@@ -661,12 +707,6 @@ static int capture_url(cJSON *cfg, char out[4096]) {
     if (n > 3500) return -1;
     int size = snprintf(out, 4096, "%.*s/v1/games/%s/probe", (int)n, api, game);
     return size > 0 && size < 4096 ? 0 : -1;
-}
-static int capture_ack_path(CaptureCollector *c, const char *name, const char *url, char *out) {
-    char hash[65], file[160];
-    if (capture_hash_bytes(url, strlen(url), hash)) return -1;
-    snprintf(file, sizeof(file), "%.64s-%s.ack", name, hash);
-    return path_join(out, c->queue, file);
 }
 static const char capture_notice[] =
     "Share complete Simforever recordings?\n\n"
@@ -792,6 +832,7 @@ static void capture_tick(CaptureCollector *c, int (*post)(const char *, const ch
     CaptureFiles files;
     if (capture_files(c->queue, &files)) { capture_files_free(&files); cJSON_Delete(cfg); return; }
     uint64_t used = files.size; capture_files_free(&files);
+    char url[4096]; c->url = capture_url(cfg, url) ? NULL : url;
     cJSON *paths = cJSON_GetObjectItemCaseSensitive(cfg, "watch"), *p; int watched = 0;
     cJSON_ArrayForEach(p, paths) if (cJSON_IsString(p)) { (void)capture_enqueue(c, p->valuestring, &used); ++watched; }
     /* No watch list: the probe's own file under each account of the game
@@ -804,11 +845,11 @@ static void capture_tick(CaptureCollector *c, int (*post)(const char *, const ch
         for (int i = 0; i < count; ++i) (void)capture_enqueue(c, found[i], &used);
         free(found);
     }
-    char url[4096];
-    if (!capture_url(cfg, url) && capture_authorize(c, url)) {
+    if (c->url && capture_authorize(c, url)) {
         if (!capture_files(c->queue, &files)) (void)capture_send_one(c, &files, url, post);
         capture_files_free(&files);
     }
+    c->url = NULL;
     cJSON_Delete(cfg);
 }
 static int capture_export(const char *source, const char *out) {

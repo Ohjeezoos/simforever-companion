@@ -1,3 +1,11 @@
+# 0.64.0
+
+- Saved builds reach the addon by themselves: the companion checks your account
+  every minute while it is running. There is no refresh button any more.
+- The local store of recordings no longer fills up: when it is full, the oldest
+  copies already on the server make room for new ones.
+- Bundles addon 0.50.0.
+
 # 0.63.0
 
 - The saved builds window says where to get most items: boss and dungeon,

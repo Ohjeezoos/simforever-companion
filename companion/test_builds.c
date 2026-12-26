@@ -61,6 +61,7 @@ int main(int argc, char **argv) {
     /* A blocked atomic staging path must leave the previous file intact. */
     assert(snprintf(path, sizeof(path), "%s.part.%lu", data, process_id()) < (int)sizeof(path));
     assert(!mkdir_tree(path)); fixture_status = 200;
+    fixture_reply = "{\"version\":1,\"builds\":[]}"; /* a change, since an unchanged file is not written */
     assert(builds_sync(game, token, fixture_fetch) == -1); check_file(data, saved);
 #ifdef _WIN32
     wchar_t *w = wide_path(path); assert(w && RemoveDirectoryW(w)); free(w);
@@ -70,5 +71,8 @@ int main(int argc, char **argv) {
     fixture_reply = "{\"version\":1,\"builds\":[]}";
     assert(!builds_sync(game, token, fixture_fetch));
     check_file(data, "SimforeverBuildData = {version=1,builds={\n},items={\n}}\n");
+    /* The minute check leaves an unchanged file alone: staging it would fail here. */
+    assert(snprintf(path, sizeof(path), "%s.part.%lu", data, process_id()) < (int)sizeof(path));
+    assert(!mkdir_tree(path) && !builds_sync(game, token, fixture_fetch));
     free(saved); puts("build writer checks passed"); return 0;
 }
