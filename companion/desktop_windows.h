@@ -95,7 +95,7 @@ typedef struct {
     HANDLE scan, scan_cancel, worker, sync_thread, mutex, link_thread, link_cancel;
     int linked, link_revoked;
     HANDLE builds_thread;
-    char builds_status[192]; int builds_failed;
+    char builds_status[192];
     char account_name[256], account_status[256], account_code[16];
     double account_points;
     CRITICAL_SECTION progress_lock;
@@ -115,8 +115,11 @@ static void desktop_start(Desktop *d);
 
 /* One bounded request at startup, after linking, and every minute while open.
    The file is only rewritten when the account's builds changed. */
+static volatile LONG desktop_builds_count;
 static cJSON *desktop_builds_fetch(const char *token, long *status) {
-    return contributor_request("device/builds", token, NULL, 0, status);
+    cJSON *reply = contributor_request("device/builds", token, NULL, 0, status);
+    InterlockedExchange(&desktop_builds_count, cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(reply, "builds")));
+    return reply;
 }
 typedef struct { HWND window; char config[PATH_CAP], game[PATH_CAP]; } DesktopBuildsJob;
 static DWORD WINAPI desktop_builds_thread(void *context) {
@@ -125,7 +128,7 @@ static DWORD WINAPI desktop_builds_thread(void *context) {
     int rc = contributor_endpoint(job->config) && contributor_load(job->config, token)
         ? builds_sync(job->game, token, desktop_builds_fetch) : -1;
     SecureZeroMemory(token, sizeof(token));
-    PostMessageW(job->window, SF_BUILDS, rc == 0, 0);
+    PostMessageW(job->window, SF_BUILDS, rc == 0, (LPARAM)desktop_builds_count);
     free(job); return 0;
 }
 static void desktop_refresh_builds(Desktop *d) {
@@ -677,6 +680,7 @@ static void desktop_page_message(void *context, const char *message) {
     if (!strcmp(message, "refresh-builds")) { desktop_refresh_builds(d); return; }
     if (!strcmp(message, "link-account")) { desktop_link_account(d); return; }
     /* The public kill pages, where the player's own page is listed once it is on. */
+    if (!strcmp(message, "planner")) { wchar_t *url = wide(SF_ORIGIN "/build-planner/"); if (url) { ShellExecuteW(d->window, L"open", url, NULL, NULL, SW_SHOWNORMAL); free(url); } return; }
     if (!strcmp(message, "kill-page")) { wchar_t *url = wide(SF_ORIGIN "/kills/"); if (url) { ShellExecuteW(d->window, L"open", url, NULL, NULL, SW_SHOWNORMAL); free(url); } return; }
     if (!strcmp(message, "browse")) { if (!d->busy && !d->installed) desktop_browse(d); return; }
     if (!strcmp(message, "recordings-open")) { desktop_recordings_open(d); return; }
@@ -724,10 +728,15 @@ static LRESULT CALLBACK desktop_proc(HWND window, UINT message, WPARAM wp, LPARA
     if (message == d->taskbar_created && d->taskbar_created) { desktop_tray(d, NIM_ADD); return 0; }
     switch (message) {
     case SF_BUILDS:
-        if (d->builds_status[0] && d->builds_failed == !wp) return 0;
-        d->builds_failed = !wp;
-        strcpy(d->builds_status, wp ? "Your saved builds sync to the addon automatically." : "Saved builds could not sync. Trying again by itself.");
+    {
+        char now[sizeof(d->builds_status)];
+        if (!wp) strcpy(now, "Saved builds could not sync. Trying again by itself.");
+        else if (!lp) strcpy(now, "No builds in your account yet. Open the build planner, sign in with Discord and save one.");
+        else snprintf(now, sizeof(now), "%d saved build%s in the addon. Press Refresh UI in the addon to see changes.", (int)lp, lp == 1 ? "" : "s");
+        if (!strcmp(now, d->builds_status)) return 0;
+        strcpy(d->builds_status, now);
         desktop_render(d); return 0;
+    }
     case SF_ACCOUNT: {
         char *raw = (char *)lp; cJSON *account = cJSON_Parse(raw); free(raw);
         const char *name = capture_text(account, "name"), *status = capture_text(account, "status"), *code = capture_text(account, "code");

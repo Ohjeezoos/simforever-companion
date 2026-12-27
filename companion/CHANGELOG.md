@@ -1,3 +1,9 @@
+# 0.65.0
+
+- The companion says how many saved builds your account holds, and what to do
+  when it holds none. A new link opens the build planner.
+- Bundles addon 0.51.0.
+
 # 0.64.0
 
 - Saved builds reach the addon by themselves: the companion checks your account

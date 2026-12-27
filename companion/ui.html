@@ -187,6 +187,7 @@
 <footer id="mainFooter">
   <span id="buildsStatus" role="status"></span>
   <button class="link" id="settingsLink" data-action="settings">Data and startup settings</button>
+  <button class="link" id="plannerLink" data-action="planner" hidden>Build planner</button>
   <button class="link" id="killsLink" data-action="kill-page" hidden>My kill page</button>
   <button class="link" id="accountLink" data-action="link-account" hidden>Link account</button>
 </footer>
@@ -211,6 +212,7 @@
     byId('accountLink').hidden = !next.installed;
     byId('accountLink').textContent = next.linked ? 'Contributions' : 'Link account';
     byId('killsLink').hidden = !next.installed || !next.linked;
+    byId('plannerLink').hidden = byId('killsLink').hidden;
     byId('account').hidden = !next.accountStatus && !next.accountName;
     byId('accountText').textContent = next.accountName ? `${next.accountName} · ${next.points || 0} points. ${next.accountStatus || ''}` : next.accountStatus || '';
     byId('accountCode').hidden = !next.accountCode;

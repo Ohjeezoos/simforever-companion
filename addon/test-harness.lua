@@ -1293,6 +1293,39 @@ do
     UI.alert(id("Level 30"))
     UI.toggle()
     assert(not UI.frame:IsShown(), "the window did not close")
+    -- With no saved build, nothing but the "no saved builds" text may show:
+    -- a frame or text is visible from its creation until something hides it.
+    local texts = {}
+    local function visible()
+        local shown, said = true, nil
+        local o = setmetatable({}, { __index = function(_, k)
+            if k == "IsShown" then return function() return shown end end
+            if k == "Show" then return function() shown = true end end
+            if k == "Hide" then return function() shown = false end end
+            if k == "SetShown" then return function(_, on) shown = on and true or false end end
+            if k == "SetText" then return function(_, t) said = t end end
+            if k == "GetText" then return function() return said end end
+            if k == "CreateTexture" or k == "CreateFontString" then return function() return visible() end end
+            if k:match("^%u") then return function() end end
+        end })
+        texts[#texts + 1] = o
+        return o
+    end
+    CreateFrame = function() return visible() end
+    local data = SimforeverBuildData
+    SimforeverBuildData = { version = 1, builds = {}, items = {} }
+    SlashCmdList.SIMFOREVER_BUILDS()
+    local empty, refresh
+    for _, o in ipairs(texts) do
+        local said = o:GetText()
+        if type(said) == "string" and o:IsShown() then
+            assert(not said:find("You own every item", 1, true), "an empty list says every item is owned")
+            empty = empty or said:find("No saved builds yet", 1, true)
+            refresh = refresh or said == "Refresh UI"
+        end
+    end
+    assert(empty and refresh, "the empty builds window does not say what to do")
+    SimforeverBuildData = data
     for k, v in pairs(saved) do _G[k] = v end
     GetServerTime = realClock
     print("ok: achievements count past progress quietly, events, battlegrounds and the window")

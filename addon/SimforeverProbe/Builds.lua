@@ -286,6 +286,7 @@ function B.refresh()
     window.empty:SetShown(not ready)
     for _, part in ipairs(window.parts) do part:SetShown(ready) end
     for _, row in ipairs(window.rows) do row:Hide() end
+    window.done:Hide()
     window.heading:SetText(ready and text(build.name) or "")
     window.summary:SetText("")
     window.note:SetText("")
@@ -382,7 +383,7 @@ function B.toggle()
         window.reload = CreateFrame("Button", nil, window, "UIPanelButtonTemplate")
         window.reload:SetSize(130, 24)
         window.reload:SetPoint("TOPRIGHT", -170, -14)
-        window.reload:SetText("Load new builds")
+        window.reload:SetText("Refresh UI")
         window.reload:SetScript("OnClick", function()
             local reload = type(ReloadUI) == "function" and ReloadUI or type(C_UI) == "table" and C_UI.Reload
             if reload then reload() end
@@ -412,9 +413,9 @@ function B.toggle()
         window.done:SetJustifyH("CENTER")
         window.done:SetText("You own every item in this build.")
         window.empty = label(window, 210, -210, 420, "GameFontHighlight")
-        window.empty:SetText("No saved builds yet.\n\n1. Open the build planner on simforever.ohjeez.eu and sign in.\n\n"
+        window.empty:SetText("No saved builds yet.\n\n1. Open the build planner on simforever.ohjeez.eu and sign in with Discord.\n\n"
             .. "2. Save a build. The Simforever companion brings it here while it is running.\n\n"
-            .. "3. It shows up the next time you log in, or when you press Load new builds.")
+            .. "3. It shows up the next time you log in, or when you press Refresh UI.")
         window.list = scroll(window, 24, -56, LIST_W, 530)
         window.body = scroll(window, 270, -166, ROW_W, 450)
         if ns.minimap then pcall(ns.minimap.addVisibilityControl, window) end
