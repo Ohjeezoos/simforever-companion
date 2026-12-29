@@ -1761,3 +1761,4 @@ end
 
 assert(loadfile(addonRoot .. "test-builds.lua"))(addonRoot)
 assert(loadfile(addonRoot .. "test-minimap.lua"))(addonRoot)
+assert(loadfile(addonRoot .. "test-borders.lua"))(addonRoot)

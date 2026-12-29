@@ -41,6 +41,11 @@ local function containerAPI(name)
     return ns.lookup("C_Container." .. name) and "C_Container." .. name or name
 end
 
+-- Forever answers for items under C_Item; the old global names are gone.
+local function itemAPI(name)
+    return ns.lookup("C_Item." .. name) and "C_Item." .. name or name
+end
+
 local function scanBag(out, bag)
     if not ns.lookup(containerAPI("GetContainerItemInfo")) then return false end
     local size = number(ns.api(containerAPI("GetContainerNumSlots"), bag))
@@ -125,8 +130,9 @@ function B.rows(build)
         local id = type(entry) == "table" and number(entry.item)
         if id and id > 0 then
             local item = type(d.items[id]) == "table" and d.items[id] or {}
-            local name, _, quality, _, _, _, _, _, _, icon, _, _, _, bind = ns.api("GetItemInfo", id)
-            icon = icon or ns.api("GetItemIcon", id)
+            local name, _, quality, _, _, _, _, _, _, icon, _, _, _, bind = ns.api(itemAPI("GetItemInfo"), id)
+            -- The client answers this one at once, for items it has not loaded too.
+            if not icon then _, _, _, _, icon = ns.api(itemAPI("GetItemInfoInstant"), id) end
             local place = live and take(places, id) or nil
             if place then owned = owned + 1 end
             rows[#rows + 1] = { slot = slots[slot], item = id,

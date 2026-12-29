@@ -1,3 +1,11 @@
+# 0.66.0
+
+- Includes addon 0.52.0: the world map shows the borders of each sub-zone.
+
+# 0.65.1
+
+- Includes addon 0.51.1: saved builds show each item with its own icon.
+
 # 0.65.0
 
 - The companion says how many saved builds your account holds, and what to do

@@ -71,6 +71,8 @@ local function entries()
             command("SIMFOREVER", enabled and "screenshots off" or "screenshots on")
         end },
         { text = "Export recordings", func = function() command("SIMFOREVER", "export") end },
+        { text = ns.borders and ns.borders.shown() and "Hide sub-zone borders on the map" or "Show sub-zone borders on the map",
+          func = function() if ns.borders then run(ns.borders.toggle) end end },
         { text = "Hide minimap button", func = function() M.setHidden(true) end },
     }
 end

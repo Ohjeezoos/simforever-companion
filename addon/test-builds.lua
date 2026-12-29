@@ -2,7 +2,7 @@
 local root = ... or ""
 local names = { "CreateFrame", "UnitGUID", "InCombatLockdown", "GetInventoryItemID",
     "GetInventoryItemCount", "C_Container", "GetContainerItemInfo", "GetContainerItemLink",
-    "GetContainerNumSlots", "GetItemInfo", "SimforeverBuildData", "SimforeverBuildBank",
+    "GetContainerNumSlots", "GetItemInfo", "GetItemIcon", "C_Item", "SimforeverBuildData", "SimforeverBuildBank",
     "UISpecialFrames", "SlashCmdList", "issecretvalue" }
 local old = {}
 for _, key in ipairs(names) do old[key] = _G[key] end
@@ -57,7 +57,11 @@ C_Container = {
 }
 GetInventoryItemID = function(_, slot) if slot == 1 then return 104 end end
 GetInventoryItemCount = function() return 1 end
-GetItemInfo = function(id) if id == 104 then return "Fixture helm", nil, 3, nil, nil, nil, nil, nil, nil, "fixture-icon", nil, nil, nil, 2 end end
+-- As on Forever: the old global item functions are gone, C_Item answers. The
+-- instant one also knows items the client has not loaded.
+GetItemInfo, GetItemIcon = nil, nil
+C_Item = { GetItemInfo = function(id) if id == 104 then return "Fixture helm", nil, 3, nil, nil, nil, nil, nil, nil, "fixture-icon", nil, nil, nil, 2 end end,
+    GetItemInfoInstant = function(id) if id == 102 then return id, nil, nil, nil, "instant-icon" end end }
 SimforeverBuildData = { version = 1, items = { [101] = { name = "Fixture ring", source = "Fixture quest" },
     [102] = { source = "Fixture vendor" }, [103] = { source = "Fixture boss" } }, builds = {
     { name = "Fixture build", class = "WARRIOR", level = 60, slots = {
@@ -66,7 +70,8 @@ SimforeverBuildData = { version = 1, items = { [101] = { name = "Fixture ring", 
 local build = SimforeverBuildData.builds[1]
 local rows, owned, known = ns.builds.rows(build)
 assert(#rows == 6 and owned == 2 and not known and scans == 0, "closed bank was scanned or duplicate copy counted")
-assert(rows[1].name == "Fixture helm" and rows[1].icon == "fixture-icon")
+assert(rows[1].name == "Fixture helm" and rows[1].icon == "fixture-icon" and rows[1].quality == 3)
+assert(rows[2].icon == "instant-icon", "an item the client has not loaded has no icon")
 assert(rows[2].source == "Fixture vendor" and rows[6].source == "We do not know where this one comes from yet.")
 assert(rows[1].source == "Can be traded: look for it on the Auction House.", "a tradeable item without a source")
 fire("BANKFRAME_OPENED")

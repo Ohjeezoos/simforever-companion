@@ -1,0 +1,74 @@
+-- The sub-zone borders on a stand-in of the client's world map.
+local root = ... or ""
+local function layer(canvas)
+    local f = { lines = {}, scale = 1, shown = true }
+    function f:SetAllPoints(p) assert(p == canvas) end
+    function f:SetFrameLevel(v) self.level = v end
+    function f:SetShown(v) self.shown = v end
+    function f:IsShown() return self.shown end
+    function f:GetEffectiveScale() return canvas.scale end
+    function f:RegisterEvent() end
+    function f:SetScript(_, fn) self.event = fn end
+    function f:CreateLine()
+        local l = {}
+        function l:SetColorTexture(r) self.r = r end
+        function l:SetThickness(v) self.width = v end
+        function l:SetStartPoint(_, to, x, y) assert(to == f); self.a = { x, y } end
+        function l:SetEndPoint(_, to, x, y) assert(to == f); self.b = { x, y } end
+        function l:Show() self.shown = true end
+        function l:Hide() self.shown = false end
+        f.lines[#f.lines + 1] = l
+        return l
+    end
+    return f
+end
+local canvas = { scale = 0.5, GetSize = function() return 1000, 500 end }
+local frames, map, hooks = {}, 1, {}
+CreateFrame = function() frames[#frames + 1] = layer(canvas); return frames[#frames] end
+UIParent = { GetEffectiveScale = function() return 1 end }
+local methods = {}
+hooksecurefunc = function(_, name, fn) hooks[name] = fn end
+local ns = {}
+SimforeverProbeSettings = nil
+assert(loadfile(root .. "SimforeverProbe/ZoneBorders.lua"))("SimforeverProbe", ns)
+assert(loadfile(root .. "SimforeverProbe/Borders.lua"))("SimforeverProbe", ns)
+local B, menu = ns.borders, nil
+frames[1].event() -- no map yet: nothing breaks, and it is tried again
+assert(not B.ready)
+WorldMapFrame = { open = true, GetCanvas = function() return canvas end, GetMapID = function() return map end,
+    IsShown = function(self) return self.open end, HookScript = function(_, key, fn) hooks[key] = fn end,
+    GetPinFrameLevelsManager = function() return { GetValidFrameLevel = function() return 1990 end } end }
+Menu = { ModifyMenu = function(tag, fn) assert(tag == "MENU_WORLD_MAP_TRACKING"); menu = fn end }
+frames[1].event(); frames[1].event()
+assert(B.ready and hooks.OnMapChanged and hooks.OnShow)
+
+local real = ns.zoneBorders
+ns.zoneBorders = { [1] = "0 0 1000 1000;-5 500 500 500 500 0", [2] = "10 10 20 20" }
+hooks.OnShow()
+local f = assert(B.layer); assert(f.shown and f.level == 1990)
+assert(#f.lines == 6, "three pieces, a dark and a pale line each")
+assert(f.lines[2].b[1] == 1000 and f.lines[2].b[2] == -500 and f.lines[4].a[1] == -5)
+assert(f.lines[1].width == 8 and f.lines[1].r < f.lines[2].r)
+canvas.scale = 1; hooks.OnCanvasScaleChanged(); assert(f.lines[1].width == 4, "the same width on screen when zoomed")
+map = 2; hooks.OnMapChanged(); assert(#f.lines == 6 and f.lines[2].shown and not f.lines[3].shown)
+map = 3; hooks.OnMapChanged(); assert(not f.shown, "a map without borders shows none")
+map = 1; hooks.OnMapChanged(); assert(f.shown and f.lines[6].shown and f.lines[6].width == 1.8)
+
+local box
+menu(nil, { CreateDivider = function() end, CreateTitle = function() end, CreateCheckbox = function(_, text, get, set) box = { text = text, get = get, set = set } end })
+assert(box.text == "Sub-zone borders" and box.get()); box.set()
+assert(not box.get() and not f.shown and SimforeverProbeSettings.zoneBorders == false)
+hooks.OnMapChanged(); assert(not f.shown); box.set(); assert(box.get() and f.shown)
+WorldMapFrame.GetCanvas = function() error("gone") end; hooks.OnMapChanged() -- must not reach the map
+
+local maps = 0
+for id, text in pairs(real) do
+    maps = maps + 1
+    assert(not text:find("[^%d%- ;]"), id)
+    for points in text:gmatch("[^;]+") do
+        local n = 0; for _ in points:gmatch("(%-?%d+) (%-?%d+)") do n = n + 1 end
+        assert(n >= 2 and select(2, points:gsub("%-?%d+", "")) == 2 * n, id)
+    end
+end
+assert(maps >= 45 and real[1429] and real[2521])
+print("ok: sub-zone borders draw, follow the map and the zoom, and turn off and on")
