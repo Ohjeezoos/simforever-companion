@@ -1,3 +1,8 @@
+# 0.68.0
+
+- Includes addon 0.54.0: the world map shows borders only around the sub-zones
+  the Legacy Challenge "Explorer" still asks for.
+
 # 0.67.0
 
 - Includes addon 0.53.0: the world map shows borders only around sub-zones you

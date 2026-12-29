@@ -1,5 +1,5 @@
--- The borders of the sub-zones a character has yet to explore, drawn on the world map. On or off from the map's own
--- filter menu.
+-- The borders of the sub-zones the Legacy Challenge "Explorer" still asks for, drawn on the world map. On or off from the
+-- map's own filter menu.
 local _, ns = ...
 local B = { lines = {}, used = 0 }
 ns.borders = B
@@ -21,17 +21,42 @@ local function widths()
 	for i, line in ipairs(B.lines) do line:SetThickness(STROKES[(i - 1) % 2 + 1][1] / scale) end
 end
 
--- Which of a map's sub-zones are still to explore: the game keeps a piece of the map covered that would be uncovered
--- with them. Nil where the client does not say.
-local function unexplored(id)
+local function mark(areas, list) for area in list:gmatch("%d+") do areas[area] = true end end
+-- Which of a map's sub-zones the challenge still asks for, off its own checklist. Nil where the client does not say, or
+-- where another character of the account earned it and the list is not about this one.
+local function unchecked(id)
+	if type(GetAchievementNumCriteria) ~= "function" or type(GetAchievementCriteriaInfo) ~= "function" then return nil end
+	local challenge, asked = ns.zoneChallenge[id], {}
+	if type(GetAchievementInfo) == "function" then
+		local earned, _, _, _, _, _, _, _, _, mine = select(4, GetAchievementInfo(challenge[1]))
+		if earned and not mine then return nil end
+	end
+	for overlay, list in challenge[2]:gmatch("(%d+):([%d ]+)") do asked[overlay] = list end
+	local areas, read = {}, 0
+	for i = 1, GetAchievementNumCriteria(challenge[1]) or 0 do
+		local _, _, done, _, _, _, _, overlay = GetAchievementCriteriaInfo(challenge[1], i)
+		local list = overlay and asked[tostring(overlay)]
+		if list then
+			read = read + 1
+			if not done then mark(areas, list) end
+		end
+	end
+	return read > 0 and areas or nil
+end
+-- Otherwise, by the pieces of the map the game still keeps covered.
+local function covered(id)
 	local api = C_MapExplorationInfo
 	if type(api) ~= "table" or type(api.GetExploredMapTextures) ~= "function" then return nil end
 	local uncovered, areas = {}, {}
 	for _, piece in ipairs(api.GetExploredMapTextures(id) or {}) do uncovered[piece.offsetX .. " " .. piece.offsetY] = true end
 	for at, list in ns.zonePieces[id]:gmatch("(%d+ %d+):([%d ]+)") do
-		if not uncovered[at] then for area in list:gmatch("%d+") do areas[area] = true end end
+		if not uncovered[at] then mark(areas, list) end
 	end
 	return areas
+end
+local function unexplored(id)
+	local ok, areas = pcall(unchecked, id)
+	return ok and areas or covered(id)
 end
 
 local function draw()
@@ -114,7 +139,8 @@ local frame = CreateFrame("Frame")
 frame:RegisterEvent("PLAYER_LOGIN")
 frame:RegisterEvent("ADDON_LOADED") -- the map may load after us
 pcall(frame.RegisterEvent, frame, "MAP_EXPLORATION_UPDATED")
+pcall(frame.RegisterEvent, frame, "CRITERIA_UPDATE")
 frame:SetScript("OnEvent", function(_, event)
 	pcall(B.initialize)
-	if event == "MAP_EXPLORATION_UPDATED" then B.refresh() end
+	if event == "MAP_EXPLORATION_UPDATED" or event == "CRITERIA_UPDATE" then B.refresh() end
 end)

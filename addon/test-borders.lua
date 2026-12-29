@@ -42,9 +42,10 @@ Menu = { ModifyMenu = function(tag, fn) assert(tag == "MENU_WORLD_MAP_TRACKING")
 frames[1].event(); frames[1].event()
 assert(B.ready and hooks.OnMapChanged and hooks.OnShow)
 
-local real, realPieces = ns.zoneBorders, ns.zonePieces
+local real, realPieces, realChallenge = ns.zoneBorders, ns.zonePieces, ns.zoneChallenge
 ns.zoneBorders = { [1] = "0 1:0 0 1000 1000;1 2:-5 500 500 500 500 0", [2] = "0 1:10 10 20 20" }
 ns.zonePieces = { [1] = "10 20:1;110 20:2", [2] = "0 0:1" }
+ns.zoneChallenge = { [1] = { 77, "501:1;502:2" }, [2] = { 78, "503:1" } }
 hooks.OnShow()
 local f = assert(B.layer); assert(f.shown and f.level == 1990)
 assert(#f.lines == 6, "three pieces, a dark and a pale line each")
@@ -69,6 +70,23 @@ ns.zonePieces[1] = "10 20:1 2;110 20:2"; seen = { { offsetX = 10, offsetY = 20 }
 assert(lit() == 4, "a piece two sub-zones share does not make the second one explored")
 seen = {}; hooks.OnMapChanged()
 
+-- The challenge's own checklist comes first, whatever the map has uncovered.
+local done, mine, earned = {}, true, false
+GetAchievementInfo = function(id) return id, "Explore", 10, earned, 1, 1, 26, "", 0, 1, "", false, mine end
+GetAchievementNumCriteria = function(id) return id == 77 and 3 or 0 end
+GetAchievementCriteriaInfo = function(id, i)
+    assert(id == 77 and i <= 3)
+    return "place", 43, done[i] or false, 0, 1, nil, 0, 500 + i, "", 9000 + i
+end
+seen = { { offsetX = 10, offsetY = 20 }, { offsetX = 110, offsetY = 20 } }
+hooks.OnMapChanged(); assert(lit() == 6, "nothing ticked off, though the map is uncovered")
+done[1] = true; frames[1].event(nil, "CRITERIA_UPDATE"); assert(lit() == 4 and f.lines[2].a[1] == -5)
+done[2] = true; hooks.OnMapChanged(); assert(lit() == 0, "both ticked off; the third is not on this map")
+earned, mine, seen = true, false, {}; hooks.OnMapChanged(); assert(lit() == 6, "another character earned it: by this one's own map")
+mine = true; hooks.OnMapChanged(); assert(lit() == 0)
+GetAchievementCriteriaInfo = function() error("gone") end; hooks.OnMapChanged(); assert(lit() == 6, "falls back to the map")
+GetAchievementCriteriaInfo = nil
+
 local box
 menu(nil, { CreateDivider = function() end, CreateTitle = function() end, CreateCheckbox = function(_, text, get, set) box = { text = text, get = get, set = set } end })
 assert(box.text == "Unexplored sub-zone borders" and box.get()); box.set()
@@ -81,7 +99,8 @@ for id, text in pairs(real) do
     maps = maps + 1
     assert(not text:find("[^%d%- ;:]"), id)
     local hidden = {}
-    for list in realPieces[id]:gmatch("%d+ %d+:([%d ]+)") do for area in list:gmatch("%d+") do hidden[area] = true end end
+    assert(realPieces[id] and realChallenge[id][1] > 0, id)
+    for list in realChallenge[id][2]:gmatch("%d+:([%d ]+)") do for area in list:gmatch("%d+") do hidden[area] = true end end
     for line in text:gmatch("[^;]+") do
         local a, b, points = line:match("^(%d+) (%d+):(.+)$")
         assert((a == "0" or hidden[a]) and (b == "0" or hidden[b]) and a ~= b, id)
@@ -89,5 +108,5 @@ for id, text in pairs(real) do
         assert(n >= 2 and select(2, points:gsub("%-?%d+", "")) == 2 * n, id)
     end
 end
-assert(maps == 44 and real[1429] and real[2521])
+assert(maps == 43 and real[1429] and not real[2521])
 print("ok: sub-zone borders draw where unexplored, follow the map and the zoom, and turn off and on")
