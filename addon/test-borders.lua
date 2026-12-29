@@ -42,8 +42,9 @@ Menu = { ModifyMenu = function(tag, fn) assert(tag == "MENU_WORLD_MAP_TRACKING")
 frames[1].event(); frames[1].event()
 assert(B.ready and hooks.OnMapChanged and hooks.OnShow)
 
-local real = ns.zoneBorders
-ns.zoneBorders = { [1] = "0 0 1000 1000;-5 500 500 500 500 0", [2] = "10 10 20 20" }
+local real, realPieces = ns.zoneBorders, ns.zonePieces
+ns.zoneBorders = { [1] = "0 1:0 0 1000 1000;1 2:-5 500 500 500 500 0", [2] = "0 1:10 10 20 20" }
+ns.zonePieces = { [1] = "10 20:1;110 20:2", [2] = "0 0:1" }
 hooks.OnShow()
 local f = assert(B.layer); assert(f.shown and f.level == 1990)
 assert(#f.lines == 6, "three pieces, a dark and a pale line each")
@@ -54,9 +55,23 @@ map = 2; hooks.OnMapChanged(); assert(#f.lines == 6 and f.lines[2].shown and not
 map = 3; hooks.OnMapChanged(); assert(not f.shown, "a map without borders shows none")
 map = 1; hooks.OnMapChanged(); assert(f.shown and f.lines[6].shown and f.lines[6].width == 1.8)
 
+-- Only the sub-zones still to explore: a border goes once both sides of it are explored, or are never hidden.
+local seen = {}
+C_MapExplorationInfo = { GetExploredMapTextures = function(id) return id == 1 and seen or nil end }
+local function lit() local n = 0; for _, l in ipairs(f.lines) do if l.shown then n = n + 1 end end return n end
+hooks.OnMapChanged(); assert(lit() == 6, "nothing explored")
+seen = { { offsetX = 10, offsetY = 20 } }; frames[1].event(nil, "MAP_EXPLORATION_UPDATED")
+assert(lit() == 4 and f.lines[2].a[1] == -5, "the first explored: its border with open sea goes, the one it shares stays")
+seen = { { offsetX = 110, offsetY = 20 } }; hooks.OnMapChanged(); assert(lit() == 6)
+seen = { { offsetX = 10, offsetY = 20 }, { offsetX = 110, offsetY = 20 } }; hooks.OnMapChanged(); assert(lit() == 0)
+seen = {}; hooks.OnMapChanged(); assert(lit() == 6)
+ns.zonePieces[1] = "10 20:1 2;110 20:2"; seen = { { offsetX = 10, offsetY = 20 } }; hooks.OnMapChanged()
+assert(lit() == 4, "a piece two sub-zones share does not make the second one explored")
+seen = {}; hooks.OnMapChanged()
+
 local box
 menu(nil, { CreateDivider = function() end, CreateTitle = function() end, CreateCheckbox = function(_, text, get, set) box = { text = text, get = get, set = set } end })
-assert(box.text == "Sub-zone borders" and box.get()); box.set()
+assert(box.text == "Unexplored sub-zone borders" and box.get()); box.set()
 assert(not box.get() and not f.shown and SimforeverProbeSettings.zoneBorders == false)
 hooks.OnMapChanged(); assert(not f.shown); box.set(); assert(box.get() and f.shown)
 WorldMapFrame.GetCanvas = function() error("gone") end; hooks.OnMapChanged() -- must not reach the map
@@ -64,11 +79,15 @@ WorldMapFrame.GetCanvas = function() error("gone") end; hooks.OnMapChanged() -- 
 local maps = 0
 for id, text in pairs(real) do
     maps = maps + 1
-    assert(not text:find("[^%d%- ;]"), id)
-    for points in text:gmatch("[^;]+") do
+    assert(not text:find("[^%d%- ;:]"), id)
+    local hidden = {}
+    for list in realPieces[id]:gmatch("%d+ %d+:([%d ]+)") do for area in list:gmatch("%d+") do hidden[area] = true end end
+    for line in text:gmatch("[^;]+") do
+        local a, b, points = line:match("^(%d+) (%d+):(.+)$")
+        assert((a == "0" or hidden[a]) and (b == "0" or hidden[b]) and a ~= b, id)
         local n = 0; for _ in points:gmatch("(%-?%d+) (%-?%d+)") do n = n + 1 end
         assert(n >= 2 and select(2, points:gsub("%-?%d+", "")) == 2 * n, id)
     end
 end
-assert(maps >= 45 and real[1429] and real[2521])
-print("ok: sub-zone borders draw, follow the map and the zoom, and turn off and on")
+assert(maps == 44 and real[1429] and real[2521])
+print("ok: sub-zone borders draw where unexplored, follow the map and the zoom, and turn off and on")

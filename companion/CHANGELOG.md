@@ -1,3 +1,8 @@
+# 0.67.0
+
+- Includes addon 0.53.0: the world map shows borders only around sub-zones you
+  have not explored yet.
+
 # 0.66.0
 
 - Includes addon 0.52.0: the world map shows the borders of each sub-zone.
