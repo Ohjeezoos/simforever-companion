@@ -42,6 +42,7 @@ local ns = {}
 assert(loadfile(root .. "SimforeverProbe/Secret.lua"))("SimforeverProbe", ns)
 assert(loadfile(root .. "SimforeverProbe/BuildData.lua"))()
 assert(#SimforeverBuildData.builds == 0)
+assert(loadfile(root .. "SimforeverProbe/Style.lua"))("SimforeverProbe", ns)
 assert(loadfile(root .. "SimforeverProbe/Builds.lua"))("SimforeverProbe", ns)
 assert(events.BANKFRAME_CLOSED, "a refused event aborted registration")
 local function fire(event) local w = events[event]; if w then w.scripts.OnEvent(w, event) end end
@@ -121,6 +122,7 @@ combat = false
 -- A fresh Lua instance reuses SavedVariables but never scans a closed bank.
 local reload = {}
 assert(loadfile(root .. "SimforeverProbe/Secret.lua"))("SimforeverProbe", reload)
+assert(loadfile(root .. "SimforeverProbe/Style.lua"))("SimforeverProbe", reload)
 assert(loadfile(root .. "SimforeverProbe/Builds.lua"))("SimforeverProbe", reload)
 local before = scans
 local _, reloadedOwned, reloadedKnown = reload.builds.rows(build)

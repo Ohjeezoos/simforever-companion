@@ -42,6 +42,7 @@ local ns = { db = { recording = true }, listen = function() end, onReady = funct
 SlashCmdList.SIMFOREVER = function(command) ns.db.recording = command ~= "off" end
 local itemCommand
 SlashCmdList.SIMFOREVER_ITEMS = function(command) itemCommand = command end
+assert(loadfile(root .. "SimforeverProbe/Style.lua"))("SimforeverProbe", ns)
 assert(loadfile(root .. "SimforeverProbe/Builds.lua"))("SimforeverProbe", ns)
 assert(loadfile(root .. "SimforeverProbe/Minimap.lua"))("SimforeverProbe", ns)
 local launcher = ns.minimap
@@ -92,20 +93,19 @@ assert(SimforeverProbeSettings.killShots.enabled, "minimap preferences replaced 
 -- With no client menu API, every choice remains a normal clickable button.
 button.scripts.OnClick(button, "RightButton")
 assert(launcher.menu and launcher.menu:IsShown())
-assert(launcher.menuRows[1].text == "Saved builds" and launcher.menuRows[2].text == "Achievements")
+assert(launcher.menuRows[1].label.text == "Saved builds" and launcher.menuRows[2].label.text == "Achievements")
 launcher.menuRows[1].scripts.OnClick()
 assert(window:IsShown() and not launcher.menu:IsShown())
+local settingsOpened = 0
+ns.settings = { open = function() settingsOpened = settingsOpened + 1 end }
 launcher.openMenu()
+assert(#launcher.menuRows == 3 and launcher.menuRows[3].label.text == "Settings")
 launcher.menuRows[3].scripts.OnClick()
-assert(ns.db.recording == false, "collection pause did not use the existing setting")
-launcher.openMenu()
-launcher.menuRows[4].scripts.OnClick()
-assert(itemCommand == "stop", "item collection pause is missing")
-launcher.openMenu()
-launcher.menuRows[8].scripts.OnClick()
-assert(launcher.hidden() and not button:IsShown() and not launcher.visibility.checked)
-launcher.visibility.scripts.OnClick()
-assert(not launcher.hidden() and button:IsShown(), "GUI could not restore the hidden button")
+assert(settingsOpened == 1, "settings menu entry is missing")
+launcher.setHidden(true)
+assert(launcher.hidden() and not button:IsShown())
+launcher.setHidden(false)
+assert(not launcher.hidden() and button:IsShown(), "button could not be restored")
 -- Broken menu implementations must also fall back without escaping an error.
 MenuUtil = { CreateContextMenu = function() error("unsupported menu") end }
 EasyMenu = function() error("unsupported dropdown") end

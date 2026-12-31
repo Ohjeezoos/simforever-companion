@@ -12,7 +12,7 @@ ns.MAX_SHEETS = 600
 local SCHOOLS = { "physical", "holy", "fire", "nature", "frost", "shadow", "arcane" }
 -- The two Well Fed auras this client states 1 on; the meal's amount is not on
 -- them. Any other aura carrying the same name is read the same way.
-local WELL_FED = { [1249519] = true, [1249520] = true }
+local WELL_FED = { [1249519] = true, [1249520] = true, [1249927] = true }
 
 local function spellName(id)
 	local name = ns.api("C_Spell.GetSpellName", id)

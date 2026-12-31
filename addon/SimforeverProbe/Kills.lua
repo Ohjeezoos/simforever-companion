@@ -51,7 +51,10 @@ end
 
 function ns.killScreenshots(on)
 	local s = settings()
-	if on ~= nil then s.killScreenshots = on and true or false end
+	if on ~= nil then
+		s.killScreenshots = on and true or false
+		if ns.settings then pcall(ns.settings.refresh) end
+	end
 	return s.killScreenshots == true
 end
 

@@ -129,9 +129,11 @@ SlashCmdList.SIMFOREVER_ITEMS = function(msg)
             ns.db.itemLevelsRun.running, ns.db.itemLevelsRun.stopped = false, "paused by hand"
             ns.log("Item collection paused.")
         end
+        if ns.settings then pcall(ns.settings.refresh) end
         return
     end
     ns.sweepItemLevels()
+    if ns.settings then pcall(ns.settings.refresh) end
 end
 
 ns.onReady(function()

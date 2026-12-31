@@ -487,6 +487,12 @@ local function build()
 
 	local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
 	close:SetPoint("TOPRIGHT", 2, 2)
+	f.settings = ns.style.button(header, "Settings", 88, 0, 0, function()
+		if ns.settings then ns.settings.open() end
+	end)
+	-- On the header's band, across from the filter.
+	ns.style.call(f.settings, "ClearAllPoints")
+	ns.style.call(f.settings, "SetPoint", "TOPLEFT", f, "TOPLEFT", 90, 8)
 	f.filter = filterDropDown(f, header)
 
 	-- Categories on the left.

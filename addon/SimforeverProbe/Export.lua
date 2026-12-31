@@ -63,6 +63,7 @@ local function buildText(text, label)
 		frame = CreateFrame("Frame", "SimforeverProbeExport", UIParent, "BasicFrameTemplateWithInset")
 		frame:SetSize(660, 420)
 		frame:SetPoint("CENTER")
+		frame:SetFrameStrata("DIALOG") -- above the settings window that opens it
 		frame:SetMovable(true)
 		frame:EnableMouse(true)
 		frame:RegisterForDrag("LeftButton")
@@ -153,7 +154,9 @@ SLASH_SIMFOREVER2 = "/simforever"
 SlashCmdList.SIMFOREVER = function(msg)
 	msg = (msg or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
 	local db = ns.db
-	if msg == "achievements" or msg == "ach" then
+	if msg == "settings" or msg == "config" then
+		if ns.settings then ns.settings.open() end
+	elseif msg == "achievements" or msg == "ach" then
 		if ns.achievementUI then ns.achievementUI.toggle() end
 	elseif msg == "export" then
 		showText(ns.toJSON(db), "Simforever export, press Ctrl+C to copy")
@@ -233,8 +236,10 @@ SlashCmdList.SIMFOREVER = function(msg)
 		if ns.notes and #ns.notes > 0 then
 			ns.log(("%d thing(s) worth knowing. /sfp notes to read them."):format(#ns.notes))
 		end
-		ns.log("commands: /sfp export, /sfp notes, /sfp stats, /sfp ratings, /sfp on, /sfp off, /sfp wipe, /sfpsnap")
+		if ns.minimap and ns.minimap.hidden() then ns.log("Minimap button hidden. /sfp settings opens Settings.") end
+		ns.log("commands: /sfp settings, /sfp export, /sfp notes, /sfp stats, /sfp ratings, /sfp on, /sfp off, /sfp wipe, /sfpsnap")
 	end
+	if ns.settings then pcall(ns.settings.refresh) end
 end
 
 local f = CreateFrame("Frame")

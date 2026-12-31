@@ -27,7 +27,7 @@ function M.hidden() return settings().hidden == true end
 function M.setHidden(hidden)
     settings().hidden = hidden == true
     call(M.button, M.hidden() and "Hide" or "Show")
-    call(M.visibility, "SetChecked", not M.hidden())
+    if ns.settings then run(ns.settings.refresh) end
 end
 function M.position()
     if not M.button or not Minimap then return end
@@ -51,51 +51,36 @@ local function drag()
     settings().angle = (angle * 180 / math.pi) % 360
     M.position()
 end
-local function command(key, text)
-    local fn = type(SlashCmdList) == "table" and SlashCmdList[key]
-    run(fn, text)
-end
 local function toggleBuilds() if ns.builds then run(ns.builds.toggle) end end
 local function entries()
-    local db = ns.db or {}
-    local paused = db.itemLevelsRun and db.itemLevelsRun.stopped == "paused by hand"
     return {
         { text = "Saved builds", func = toggleBuilds },
         { text = "Achievements", func = function() if ns.achievementUI then run(ns.achievementUI.toggle) end end },
-        { text = db.recording == false and "Resume combat recording" or "Pause combat recording",
-          func = function() command("SIMFOREVER", db.recording == false and "on" or "off") end },
-        { text = paused and "Resume item collection" or "Pause item collection",
-          func = function() command("SIMFOREVER_ITEMS", paused and "" or "stop") end },
-        { text = "Toggle kill screenshots", func = function()
-            local enabled = run(ns.killScreenshots)
-            command("SIMFOREVER", enabled and "screenshots off" or "screenshots on")
-        end },
-        { text = "Export recordings", func = function() command("SIMFOREVER", "export") end },
-        { text = ns.borders and ns.borders.shown() and "Hide unexplored sub-zone borders on the map" or "Show unexplored sub-zone borders on the map",
-          func = function() if ns.borders then run(ns.borders.toggle) end end },
-        { text = "Hide minimap button", func = function() M.setHidden(true) end },
+        { text = "Settings", func = function() if ns.settings then run(ns.settings.open) end end },
     }
 end
 local function fallbackMenu(items)
     if not M.menu then
         M.menu = run(CreateFrame, "Frame", nil, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        call(M.menu, "SetSize", 226, 28 * (#items + 1) + 16)
+        call(M.menu, "SetSize", 226, 28 * #items + 24)
         call(M.menu, "SetFrameStrata", "DIALOG")
-        call(M.menu, "SetBackdrop", { bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 16 })
+        if ns.style then ns.style.panel(M.menu) end
         M.menuRows = {}
     end
     if not M.menu then return end
     call(M.menu, "ClearAllPoints")
     call(M.menu, "SetPoint", "TOPRIGHT", M.button, "BOTTOMLEFT")
     call(M.menu, "SetClampedToScreen", true)
-    items[#items + 1] = { text = "Close menu", func = function() end }
     for i, entry in ipairs(items) do
-        local row = M.menuRows[i] or run(CreateFrame, "Button", nil, M.menu, "UIPanelButtonTemplate")
+        local row = M.menuRows[i] or run(CreateFrame, "Button", nil, M.menu)
         M.menuRows[i] = row
         call(row, "SetSize", 206, 26)
-        call(row, "SetPoint", "TOPLEFT", 10, -8 - (i - 1) * 28)
-        call(row, "SetText", entry.text)
+        call(row, "SetPoint", "TOPLEFT", 10, -12 - (i - 1) * 28)
+        if ns.style and row and not row.label then
+            row.label = ns.style.label(row, 10, -5, 186, "GameFontHighlight")
+            call(row, "SetHighlightTexture", "Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+        end
+        call(row and row.label or row, "SetText", entry.text)
         call(row, "SetScript", "OnClick", function() call(M.menu, "Hide"); run(entry.func) end)
     end
     call(M.menu, "Show")
@@ -104,30 +89,20 @@ function M.openMenu()
     call(GameTooltip, "Hide")
     if call(M.menu, "IsShown") then call(M.menu, "Hide"); return end
     local items = entries()
-    if type(MenuUtil) == "table" and type(MenuUtil.CreateContextMenu) == "function" then
+    local combat = run(InCombatLockdown)
+    if not combat and type(MenuUtil) == "table" and type(MenuUtil.CreateContextMenu) == "function" then
         local ok = pcall(MenuUtil.CreateContextMenu, M.button, function(_, root)
             -- Let the protected menu call detect an unsupported description API.
             for _, entry in ipairs(items) do root:CreateButton(entry.text, entry.func) end
         end)
         if ok then return end
     end
-    if type(EasyMenu) == "function" then
+    if not combat and type(EasyMenu) == "function" then
         M.dropdown = M.dropdown or run(CreateFrame, "Frame", nil, UIParent, "UIDropDownMenuTemplate")
         for _, entry in ipairs(items) do entry.notCheckable = true end
         if M.dropdown and pcall(EasyMenu, items, M.dropdown, M.button, 0, 0, "MENU") then return end
     end
     fallbackMenu(items)
-end
-function M.addVisibilityControl(parent)
-    if M.visibility then return end
-    M.visibility = run(CreateFrame, "CheckButton", nil, parent, "UICheckButtonTemplate")
-    call(M.visibility, "SetSize", 24, 24)
-    call(M.visibility, "SetPoint", "BOTTOMLEFT", 24, 12)
-    local label = call(M.visibility, "CreateFontString", nil, "OVERLAY", "GameFontNormalSmall")
-    call(label, "SetPoint", "LEFT", M.visibility, "RIGHT", 2, 0)
-    call(label, "SetText", "Show minimap button")
-    call(M.visibility, "SetChecked", not M.hidden())
-    call(M.visibility, "SetScript", "OnClick", function() M.setHidden(not M.hidden()) end)
 end
 function M.initialize()
     if not Minimap then return end

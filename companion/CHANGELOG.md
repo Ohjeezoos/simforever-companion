@@ -1,3 +1,8 @@
+# 0.69.0
+
+- Includes addon 0.55.0: one settings window, map borders off until you turn
+  them on, and a cleaner saved builds window.
+
 # 0.68.0
 
 - Includes addon 0.54.0: the world map shows borders only around the sub-zones

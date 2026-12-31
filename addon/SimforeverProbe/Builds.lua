@@ -1,5 +1,6 @@
 local ADDON, ns = ...
 local B = {}
+local S = ns.style
 ns.builds = B
 local bankOpen = false
 local window, selected
@@ -143,19 +144,7 @@ function B.rows(build)
     return rows, owned, bankKnown, live
 end
 
-local function label(parent, x, y, width, font)
-    local f = parent:CreateFontString(nil, "OVERLAY", font or "GameFontNormal")
-    f:SetPoint("TOPLEFT", x, y)
-    f:SetWidth(width)
-    f:SetJustifyH("LEFT")
-    return f
-end
-
-local function block(parent, layer, r, g, b, a)
-    local f = parent:CreateTexture(nil, layer)
-    f:SetColorTexture(r, g, b, a)
-    return f
-end
+local label, block = S.label, S.block
 
 local function scroll(parent, x, y, w, h)
     local s = CreateFrame("ScrollFrame", nil, parent, "UIPanelScrollFrameTemplate")
@@ -191,7 +180,7 @@ local function className(class)
     return class:sub(1, 1) .. class:sub(2):lower()
 end
 
-local LIST_W, ROW_W, ROW_H = 208, 528, 50
+local LIST_W, ROW_W, ROW_H = 208, 528, 48
 local CHECK = "Interface\\RaidFrame\\ReadyCheck-Ready"
 
 local function listButton(index)
@@ -202,6 +191,9 @@ local function listButton(index)
     b.back:SetAllPoints()
     b.on = block(b, "BORDER", 1, 0.82, 0, 0.22)
     b.on:SetAllPoints()
+    b.selectedEdge = block(b, "OVERLAY", 1, 0.82, 0, 0.9)
+    b.selectedEdge:SetSize(2, 44)
+    b.selectedEdge:SetPoint("TOPLEFT")
     b.glow = block(b, "HIGHLIGHT", 1, 1, 1, 0.08)
     b.glow:SetAllPoints()
     b.icon = b:CreateTexture(nil, "ARTWORK")
@@ -230,32 +222,35 @@ local function itemRow(i)
     row.icon:SetSize(34, 34)
     row.icon:SetPoint("LEFT", 7, 0)
     row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    row.name = label(row, 52, -5, 300)
+    row.name = label(row, 54, -7, 338)
     row.name:SetHeight(14)
-    row.slot = label(row, 356, -5, 76, "GameFontHighlightSmall")
+    row.slot = label(row, 402, -7, 118, "GameFontHighlightSmall")
+    row.slot:SetJustifyH("RIGHT")
     row.slot:SetHeight(14)
-    row.slot:SetTextColor(0.6, 0.6, 0.6)
-    row.source = label(row, 52, -20, 380, "GameFontHighlightSmall")
-    row.source:SetHeight(26)
+    row.slot:SetTextColor(0.76, 0.73, 0.67)
+    row.source = label(row, 54, -28, 348, "GameFontHighlightSmall")
+    row.source:SetHeight(14)
     if row.source.SetJustifyV then row.source:SetJustifyV("TOP") end
     row.check = row:CreateTexture(nil, "OVERLAY")
-    row.check:SetSize(24, 24)
-    row.check:SetPoint("RIGHT", -34, 7)
+    row.check:SetSize(16, 16)
+    row.check:SetPoint("TOPLEFT", 504, -27)
     row.check:SetTexture(CHECK)
-    row.have = label(row, 436, -32, 88, "GameFontHighlightSmall")
+    row.have = label(row, 410, -28, 90, "GameFontHighlightSmall")
     row.have:SetHeight(14)
-    row.have:SetJustifyH("CENTER")
+    row.have:SetJustifyH("RIGHT")
     row:EnableMouse(true)
     row:SetScript("OnEnter", function(self)
-        if not GameTooltip then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        -- The game's own item tooltip where it has the item, its name otherwise.
-        if not pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. self.itemID) then GameTooltip:SetText(self.itemName) end
-        GameTooltip:AddLine(" ")
-        GameTooltip:AddLine(self.itemSource, 1, 0.82, 0, true)
-        GameTooltip:Show()
+        S.run(function()
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            -- The game's own item tooltip where it has the item, its name otherwise.
+            if not pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. self.itemID) then GameTooltip:SetText(self.itemName) end
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(self.itemSource, 1, 0.82, 0, true)
+            GameTooltip:Show()
+        end)
     end)
-    row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    row:SetScript("OnLeave", function() S.call(GameTooltip, "Hide") end)
     window.rows[i] = row
     return row
 end
@@ -283,6 +278,7 @@ function B.refresh()
             button.info:SetText(("Level %s"):format(tostring(number(build.level) or "?"))
                 .. (live and ("   %d of %d items"):format(have, #all) or ""))
             button.on:SetShown(index == selected)
+            button.selectedEdge:SetShown(index == selected)
             button:Show()
         end
     end
@@ -290,12 +286,14 @@ function B.refresh()
     local build = builds[selected]
     local ready = type(build) == "table"
     window.empty:SetShown(not ready)
+    window.emptyText:SetShown(not ready)
     for _, part in ipairs(window.parts) do part:SetShown(ready) end
     for _, row in ipairs(window.rows) do row:Hide() end
     window.done:Hide()
     window.heading:SetText(ready and text(build.name) or "")
     window.summary:SetText("")
     window.note:SetText("")
+    window.progress:SetText("")
     if not ready then fit(window.body, 0) return end
     local rows, owned, bankKnown, live = B.rows(build)
     window.heading:SetTextColor(classColor(build.class))
@@ -325,11 +323,11 @@ function B.refresh()
             row.check:SetShown(data.owned)
             row.have:SetText(not live and "" or data.owned and where[data.place] or "Needed")
             if data.owned then
-                row.have:SetTextColor(0.25, 1, 0.25)
-                row.source:SetTextColor(0.55, 0.55, 0.55)
+                row.have:SetTextColor(0.6, 0.82, 0.55)
+                row.source:SetTextColor(0.78, 0.75, 0.69)
             else
-                row.have:SetTextColor(1, 0.5, 0.25)
-                row.source:SetTextColor(1, 1, 1)
+                row.have:SetTextColor(0.88, 0.7, 0.46)
+                row.source:SetTextColor(0.85, 0.82, 0.75)
             end
             row:Show()
         end
@@ -341,7 +339,7 @@ end
 local function filterButton(x, width, needed)
     local b = CreateFrame("Button", nil, window, "UIPanelButtonTemplate")
     b:SetSize(width, 24)
-    b:SetPoint("TOPLEFT", x, -132)
+    b:SetPoint("TOPLEFT", x, -146)
     -- A gold line under the list that is showing.
     b.on = block(b, "OVERLAY", 1, 0.82, 0, 1)
     b.on:SetSize(width - 12, 2)
@@ -354,95 +352,77 @@ end
 function B.toggle()
     if window and window:IsShown() then window:Hide(); return end
     if not window then
-        window = CreateFrame("Frame", "SimforeverBuildsWindow", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        window:SetSize(840, 640)
-        window:SetPoint("CENTER")
-        if window.SetBackdrop then
-            window:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-                edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 32, edgeSize = 32,
-                insets = { left = 8, right = 8, top = 8, bottom = 8 } })
-        end
-        -- Forever's dialog background lets the world through.
-        local solid = block(window, "BACKGROUND", 0.05, 0.04, 0.03, 0.96)
-        solid:SetPoint("TOPLEFT", 8, -8)
-        solid:SetPoint("BOTTOMRIGHT", -8, 8)
-        window:SetMovable(true)
-        window:EnableMouse(true)
-        window:RegisterForDrag("LeftButton")
-        window:SetScript("OnDragStart", window.StartMoving)
-        window:SetScript("OnDragStop", window.StopMovingOrSizing)
+        window = S.window("SimforeverBuildsWindow", "Saved builds", 840, 640)
+        if not window then return end
         window.buttons, window.rows, window.parts = {}, {}, {}
-        local close = CreateFrame("Button", nil, window, "UIPanelCloseButton")
-        close:SetPoint("TOPRIGHT", -6, -6)
-        close:SetScript("OnClick", function() window:Hide() end)
-        window.title = label(window, 24, -20, 300, "GameFontNormalLarge")
-        window.title:SetText("Saved builds")
-        window.achievements = CreateFrame("Button", nil, window, "UIPanelButtonTemplate")
-        window.achievements:SetSize(120, 24)
-        window.achievements:SetPoint("TOPRIGHT", -44, -14)
-        window.achievements:SetText("Achievements")
-        window.achievements:SetScript("OnClick", function()
+        window.title:SetWidth(260)
+        window.settings = S.button(window, "Settings", 88, -44, -18, function()
+            if ns.settings then ns.settings.open() end
+        end)
+        window.achievements = S.button(window, "Achievements", 112, -140, -18, function()
+            if ns.achievementUI and not (ns.achievementUI.frame and ns.achievementUI.frame:IsShown()) then
+                S.run(ns.achievementUI.toggle)
+            end
             window:Hide()
-            if ns.achievementUI and not (ns.achievementUI.frame and ns.achievementUI.frame:IsShown()) then ns.achievementUI.toggle() end
         end)
-        -- The game reads addon files at login or on a reload, and nothing but a click may start one.
-        window.reload = CreateFrame("Button", nil, window, "UIPanelButtonTemplate")
-        window.reload:SetSize(130, 24)
-        window.reload:SetPoint("TOPRIGHT", -170, -14)
-        window.reload:SetText("Refresh UI")
-        window.reload:SetScript("OnClick", function()
+        window.reload = S.button(window, "Refresh UI", 104, -260, -18, function()
             local reload = type(ReloadUI) == "function" and ReloadUI or type(C_UI) == "table" and C_UI.Reload
-            if reload then reload() end
+            S.run(reload)
         end)
-        local line = block(window, "ARTWORK", 1, 0.82, 0, 0.35)
-        line:SetSize(796, 1)
-        line:SetPoint("TOPLEFT", 22, -44)
-        window.heading = label(window, 270, -56, 340, "GameFontNormalLarge")
+        window.heading = label(window, 270, -66, 340, "GameFontNormalLarge")
         window.heading:SetHeight(18)
-        window.summary = label(window, 620, -58, 178, "GameFontHighlight")
+        window.summary = label(window, 620, -68, 178, "GameFontHighlight")
         window.summary:SetJustifyH("RIGHT")
         local track = block(window, "BORDER", 0, 0, 0, 0.8)
         track:SetSize(ROW_W, 18)
-        track:SetPoint("TOPLEFT", 270, -82)
-        window.fill = block(window, "ARTWORK", 0.1, 0.55, 0.15, 1)
+        track:SetPoint("TOPLEFT", 270, -94)
+        window.fill = block(window, "ARTWORK", 0.24, 0.41, 0.32, 1)
         window.fill:SetHeight(16)
-        window.fill:SetPoint("TOPLEFT", 271, -83)
-        window.progress = label(window, 270, -84, ROW_W, "GameFontHighlightSmall")
+        window.fill:SetPoint("TOPLEFT", 271, -95)
+        window.progress = label(window, 270, -96, ROW_W, "GameFontHighlightSmall")
         window.progress:SetHeight(14)
         window.progress:SetJustifyH("CENTER")
-        window.note = label(window, 270, -108, ROW_W, "GameFontHighlightSmall")
-        window.note:SetTextColor(0.7, 0.7, 0.7)
+        window.note = label(window, 270, -120, ROW_W, "GameFontHighlightSmall")
+        window.note:SetTextColor(0.78, 0.75, 0.69)
         window.all = filterButton(270, 110, false)
         window.needed = filterButton(386, 140, true)
         for _, part in ipairs({ track, window.fill, window.progress }) do window.parts[#window.parts + 1] = part end
         window.done = label(window, 270, -300, ROW_W, "GameFontHighlight")
         window.done:SetJustifyH("CENTER")
         window.done:SetText("You own every item in this build.")
-        window.empty = label(window, 210, -210, 420, "GameFontHighlight")
-        window.empty:SetText("No saved builds yet.\n\n1. Open the build planner on simforever.ohjeez.eu and sign in with Discord.\n\n"
-            .. "2. Save a build. The Simforever companion brings it here while it is running.\n\n"
-            .. "3. It shows up the next time you log in, or when you press Refresh UI.")
-        window.list = scroll(window, 24, -56, LIST_W, 530)
-        window.body = scroll(window, 270, -166, ROW_W, 450)
-        if ns.minimap then pcall(ns.minimap.addVisibilityControl, window) end
-        if UISpecialFrames then UISpecialFrames[#UISpecialFrames + 1] = "SimforeverBuildsWindow" end
+        window.empty = label(window, 210, -234, 420, "GameFontNormalLarge")
+        window.empty:SetHeight(24)
+        window.empty:SetJustifyH("CENTER")
+        window.empty:SetText("No saved builds yet")
+        window.emptyText = label(window, 180, -276, 480, "GameFontHighlight")
+        S.call(window.emptyText, "SetWordWrap", true)
+        window.emptyText:SetHeight(100)
+        window.emptyText:SetJustifyH("CENTER")
+        window.emptyText:SetTextColor(0.8, 0.77, 0.7)
+        window.emptyText:SetText("Sign in at simforever.ohjeez.eu and save a build in the build planner.\n\nKeep the Simforever companion open, then press Refresh UI to see your builds here.")
+        window.list = scroll(window, 24, -66, LIST_W, 548)
+        window.body = scroll(window, 270, -184, ROW_W, 432)
     end
     B.refresh()
     window:Show()
 end
 
-local frame = CreateFrame("Frame")
+local refresh, toggle = B.refresh, B.toggle
+function B.refresh() S.run(refresh) end
+function B.toggle() S.run(toggle) end
+
+local frame = S.run(CreateFrame, "Frame")
 for _, event in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED",
     "BAG_UPDATE", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_REGEN_ENABLED", "GET_ITEM_INFO_RECEIVED" }) do
-    ns.listen(frame, event)
+    S.run(ns.listen, frame, event)
 end
-frame:SetScript("OnEvent", function(_, event)
+S.call(frame, "SetScript", "OnEvent", function(_, event)
     if event == "BANKFRAME_OPENED" then bankOpen = true end
     if event == "BANKFRAME_CLOSED" then bankOpen = false end
     -- Opening can precede populated slots. Capture on the bank's data events.
     if event == "BAG_UPDATE" or event == "BAG_UPDATE_DELAYED" or
-        event == "PLAYERBANKSLOTS_CHANGED" or event == "PLAYER_REGEN_ENABLED" then B.captureBank() end
-    if window and window:IsShown() then B.refresh() end
+        event == "PLAYERBANKSLOTS_CHANGED" or event == "PLAYER_REGEN_ENABLED" then S.run(B.captureBank) end
+    if S.call(window, "IsShown") then B.refresh() end
 end)
 SLASH_SIMFOREVER_BUILDS1 = "/sfbuilds"
 SlashCmdList.SIMFOREVER_BUILDS = B.toggle

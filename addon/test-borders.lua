@@ -33,6 +33,11 @@ SimforeverProbeSettings = nil
 assert(loadfile(root .. "SimforeverProbe/ZoneBorders.lua"))("SimforeverProbe", ns)
 assert(loadfile(root .. "SimforeverProbe/Borders.lua"))("SimforeverProbe", ns)
 local B, menu = ns.borders, nil
+assert(not B.shown(), "borders must be opt-in")
+SimforeverProbeSettings.zoneBorders = false
+assert(not B.shown(), "saved false must stay off")
+SimforeverProbeSettings.zoneBorders = true
+assert(B.shown(), "saved true must stay on")
 frames[1].event() -- no map yet: nothing breaks, and it is tried again
 assert(not B.ready)
 WorldMapFrame = { open = true, GetCanvas = function() return canvas end, GetMapID = function() return map end,

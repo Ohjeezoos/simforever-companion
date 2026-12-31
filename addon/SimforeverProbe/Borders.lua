@@ -8,7 +8,7 @@ local function settings()
 	if type(SimforeverProbeSettings) ~= "table" then SimforeverProbeSettings = {} end
 	return SimforeverProbeSettings
 end
-function B.shown() return settings().zoneBorders ~= false end
+function B.shown() return settings().zoneBorders == true end
 
 -- A pale line over a wider dark one, so it reads on every map's colours.
 local STROKES = { { 4, 0.08, 0.05, 0.02, 0.55 }, { 1.8, 1, 0.94, 0.72, 0.95 } }
@@ -109,11 +109,12 @@ local function draw()
 end
 -- Nothing here may ever break the map: a client that lacks a call simply shows no borders.
 function B.refresh()
-	if WorldMapFrame and WorldMapFrame:IsShown() then pcall(draw) end
+	pcall(function() if WorldMapFrame and WorldMapFrame:IsShown() then draw() end end)
 end
 function B.setShown(shown)
 	settings().zoneBorders = shown and true or false
 	B.refresh()
+	if ns.settings then pcall(ns.settings.refresh) end
 end
 function B.toggle() B.setShown(not B.shown()) end
 
@@ -128,9 +129,11 @@ function B.initialize()
 	pcall(WorldMapFrame.HookScript, WorldMapFrame, "OnShow", B.refresh)
 	if type(Menu) == "table" and type(Menu.ModifyMenu) == "function" then
 		pcall(Menu.ModifyMenu, "MENU_WORLD_MAP_TRACKING", function(_, root)
-			root:CreateDivider()
-			root:CreateTitle("Simforever")
-			root:CreateCheckbox("Unexplored sub-zone borders", B.shown, B.toggle)
+			pcall(function()
+				root:CreateDivider()
+				root:CreateTitle("Simforever")
+				root:CreateCheckbox("Unexplored sub-zone borders", B.shown, B.toggle)
+			end)
 		end)
 	end
 end
