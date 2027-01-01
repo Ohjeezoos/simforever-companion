@@ -13,7 +13,7 @@ local function setup(saved, api, combat)
     local function load(name) assert(loadfile(root .. "SimforeverProbe/" .. name, "t", env))("SimforeverProbe", ns) end
     load("Secret.lua")
     for _, file in ipairs({ "Items.lua", "Kills.lua", "Style.lua", "AchievementUI.lua", "Export.lua",
-        "BuildData.lua", "Builds.lua", "Minimap.lua", "Borders.lua", "Settings.lua" }) do load(file) end
+        "BuildData.lua", "Builds.lua", "Minimap.lua", "Borders.lua", "QuestXP.lua", "Settings.lua" }) do load(file) end
     return ns, env, load
 end
 local ns, env = setup(nil)

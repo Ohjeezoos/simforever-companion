@@ -1,3 +1,8 @@
+# 0.70.0
+
+- Includes addon 0.56.0: an option to show on your experience bar what your
+  completed quests would give.
+
 # 0.69.0
 
 - Includes addon 0.55.0: one settings window, map borders off until you turn

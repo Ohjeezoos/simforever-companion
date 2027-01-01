@@ -54,7 +54,16 @@ local function client()
             env.events[event] = env.events[event] or {}
             env.events[event][#env.events[event] + 1] = self
         end
-        function w:UnregisterEvent() end
+        function w:UnregisterEvent(event)
+            for i = #(env.events[event] or {}), 1, -1 do
+                if env.events[event][i] == self then table.remove(env.events[event], i) end
+            end
+        end
+        function w:HookScript(name, fn)
+            local was = self.scripts[name]
+            self.scripts[name] = function(...) if was then was(...) end fn(...) end
+        end
+        function w:GetStringWidth() return #(self.text or "") * 6 end
         function w:SetScrollChild(child)
             self.scrollChild = child
             child:SetPoint("TOPLEFT", self, "TOPLEFT")

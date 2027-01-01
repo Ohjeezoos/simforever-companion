@@ -195,7 +195,7 @@ local function run(during, seed, passive)
 	events, frames, ns, SimforeverProbeDB, asked, gameMessages = {}, {}, {}, seed, {}, {}
 	resetPopup()
 	logging, cvars, loggingCalls = false, {}, 0
-	for _, file in ipairs({ "Secret.lua", "Core.lua", "Stats.lua", "ItemIDs.lua", "Items.lua", "Collection.lua", "Combat.lua", "Sheet.lua", "Kills.lua", "Battlegrounds.lua", "Wealth.lua", "Titles.lua", "Transmog.lua", "AchievementData.lua", "Achievements.lua", "Style.lua", "AchievementUI.lua", "Export.lua", "BuildData.lua", "Builds.lua", "Minimap.lua", "Settings.lua" }) do
+	for _, file in ipairs({ "Secret.lua", "Core.lua", "Stats.lua", "ItemIDs.lua", "Items.lua", "Collection.lua", "Combat.lua", "Sheet.lua", "Kills.lua", "Battlegrounds.lua", "Wealth.lua", "Titles.lua", "Transmog.lua", "AchievementData.lua", "Achievements.lua", "Style.lua", "AchievementUI.lua", "Export.lua", "BuildData.lua", "Builds.lua", "Minimap.lua", "QuestXP.lua", "Settings.lua" }) do
 		assert(loadfile(addonRoot .. "SimforeverProbe/" .. file))(ADDON, ns)
 	end
 	fire("ADDON_LOADED", ADDON)
@@ -1763,3 +1763,4 @@ assert(loadfile(addonRoot .. "test-builds.lua"))(addonRoot)
 assert(loadfile(addonRoot .. "test-minimap.lua"))(addonRoot)
 assert(loadfile(addonRoot .. "test-borders.lua"))(addonRoot)
 assert(loadfile(addonRoot .. "test-settings.lua"))(addonRoot)
+assert(loadfile(addonRoot .. "test-questxp.lua"))(addonRoot)

@@ -12,19 +12,23 @@ local options = {
       desc = "Mark the sub-zones the Explorer challenge still asks for.",
       get = function() return ns.borders and run(ns.borders.shown) == true end,
       set = function(on) if ns.borders then run(ns.borders.setShown, on) end end },
-    { key = "recording", group = "Recording", y = 200, label = "Combat recording",
+    { key = "questXP", group = "Experience bar", y = 200, label = "Experience from completed quests",
+      desc = "Show in gold what you would gain by turning in every completed quest.",
+      get = function() return ns.questXP and run(ns.questXP.shown) == true end,
+      set = function(on) if ns.questXP then run(ns.questXP.setShown, on) end end },
+    { key = "recording", group = "Recording", y = 304, label = "Combat recording",
       desc = "Record available combat and character data while you play.",
       get = function() return ns.db and ns.db.recording ~= false end,
       set = function(on) command("SIMFOREVER", on and "on" or "off") end },
-    { key = "items", y = 260, label = "Item collection",
+    { key = "items", y = 364, label = "Item collection",
       desc = "Collect item details while you are out of combat.",
       get = function() return not (ns.db and ns.db.itemLevelsRun and ns.db.itemLevelsRun.stopped == "paused by hand") end,
       set = function(on) command("SIMFOREVER_ITEMS", on and "" or "stop") end },
-    { key = "screenshots", y = 320, label = "Kill screenshots",
+    { key = "screenshots", y = 424, label = "Kill screenshots",
       desc = "Take a screenshot after a world PvP kill for your kill page.",
       get = function() return run(ns.killScreenshots) == true end,
       set = function(on) command("SIMFOREVER", on and "screenshots on" or "screenshots off") end },
-    { key = "minimap", group = "Minimap", y = 424, label = "Show the minimap button",
+    { key = "minimap", group = "Minimap", y = 528, label = "Show the minimap button",
       desc = "Open saved builds and the menu beside the minimap.",
       get = function() return ns.minimap and not run(ns.minimap.hidden) end,
       set = function(on) if ns.minimap then run(ns.minimap.setHidden, not on) end end },
@@ -33,7 +37,7 @@ function UI.refresh()
     for _, opt in ipairs(options) do call(UI.checks[opt.key], "SetChecked", run(opt.get) == true) end
 end
 local function build()
-    UI.frame = S.window("SimforeverSettingsWindow", "Simforever settings", 600, 554)
+    UI.frame = S.window("SimforeverSettingsWindow", "Simforever settings", 600, 658)
     local f = UI.frame
     if not f then return end
     for _, opt in ipairs(options) do
@@ -55,7 +59,7 @@ local function build()
             UI.refresh()
         end)
     end
-    f.export = S.button(f, "Export recordings", 156, -24, -506, function() command("SIMFOREVER", "export") end)
+    f.export = S.button(f, "Export recordings", 156, -24, -610, function() command("SIMFOREVER", "export") end)
     call(f, "SetScript", "OnShow", UI.refresh)
 end
 function UI.open()
