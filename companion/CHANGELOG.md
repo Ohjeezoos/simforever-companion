@@ -1,3 +1,7 @@
+# 0.70.1
+
+- Includes addon 0.56.1: a softer gold on the experience bar, without text.
+
 # 0.70.0
 
 - Includes addon 0.56.0: an option to show on your experience bar what your

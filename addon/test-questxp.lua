@@ -17,7 +17,6 @@ local function setup(saved)
     env.StatusTrackingBarInfo = { BarsEnum = { Experience = 4 } }
     local bar = env.CreateFrame("Frame"); bar:SetSize(1000, 14)
     bar.StatusBar = env.CreateFrame("StatusBar", nil, bar); bar.StatusBar:SetSize(1000, 14)
-    bar.OverlayFrame = { Text = bar:CreateFontString() }; bar.OverlayFrame.Text:Hide()
     bar.ExhaustionTick = env.CreateFrame("Button", nil, bar)
     env.MainStatusTrackingBarContainer = { bars = { [4] = bar } }
     env.SecondaryStatusTrackingBarContainer = false
@@ -56,13 +55,9 @@ assert(check.checked and env.SimforeverProbeSettings.questXP == true)
 local o = assert(ns.questXP.overlays[bar.StatusBar])
 assert(ns.questXP.now.xp == 200 and ns.questXP.now.count == 2)
 assert(o.frame:IsShown() and near(o.fill.points[1][4], 400) and near(o.fill.width, 200))
-assert(o.text.text == "+200 XP" and o.text:IsShown())
--- The bar's own words in the middle win.
-bar.OverlayFrame.Text:Show(); bar.scripts.OnEnter(bar)
-assert(not o.text:IsShown() and o.frame:IsShown())
+assert(#o.frame.children == 2 and o.fill.vertexColor[4] < 0.5, "a sheen without words")
+bar.scripts.OnEnter(bar)
 assert(env.tip.lines[2] == "Completed quests: 2 +200 XP" and env.tip.lines[3] == "Takes you to 60% of this level.")
-bar.OverlayFrame.Text:Hide(); bar.scripts.OnLeave(bar)
-assert(o.text:IsShown())
 -- Money in hand makes the quest that asks for it count; a burst of events reads once.
 env.money = 500
 for _ = 1, 5 do env.fire("QUEST_LOG_UPDATE") end
@@ -80,7 +75,7 @@ assert(ns.questXP.now.folded and env.tip.lines[4]:find("folded groups", 1, true)
 -- Past the level: the bar fills to its end and says so.
 quests[1].xp = 900
 env.fire("PLAYER_XP_UPDATE"); settle()
-assert(near(o.fill.points[1][4] + o.fill.width, 1000) and o.text.text == "+970 XP, level up")
+assert(near(o.fill.points[1][4] + o.fill.width, 1000))
 env.tip.lines = {}; bar.scripts.OnEnter(bar)
 assert(env.tip.lines[3] == "Enough to level up, with 370 XP to spare.")
 -- Nothing to turn in, then off again.

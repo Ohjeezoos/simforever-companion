@@ -73,30 +73,24 @@ local function place(o)
     o.edge:ClearAllPoints()
     o.edge:SetPoint("TOPRIGHT", o.fill, "TOPRIGHT", 0, 0)
     o.edge:SetPoint("BOTTOMRIGHT", o.fill, "BOTTOMRIGHT", 0, 0)
-    local levels = now.have + now.xp >= now.need
-    o.text:SetText("+" .. number(now.xp) .. (levels and " XP, level up" or " XP"))
-    local wide = o.text:GetStringWidth() or 0
-    -- The bar writes its own numbers in the middle: ours give way there.
-    local own = o.words and o.words:IsShown() and from < width / 2 + 70 and to > width / 2 - 70
-    o.text:SetShown(long > wide + 10 and not own)
     o.frame:Show()
 end
 
-local function attach(host, bar, words)
+local function attach(host, bar)
     if not host or Q.overlays[host] then return end
     local frame = CreateFrame("Frame", nil, host)
     frame:SetAllPoints(host)
-    local o = { host = host, frame = frame, words = words }
-    o.fill = S.block(frame, "ARTWORK", 1, 0.72, 0.1, 0.6)
-    o.edge = S.block(frame, "OVERLAY", 1, 0.93, 0.6, 0.95)
-    o.edge:SetWidth(2)
-    o.text = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    o.text:SetPoint("CENTER", o.fill, "CENTER", 0, 0)
+    local o = { host = host, frame = frame }
+    -- The game's own shaded bar texture, so it reads as part of the bar and the bar shows through.
+    o.fill = frame:CreateTexture(nil, "ARTWORK")
+    o.fill:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    o.fill:SetVertexColor(1, 0.82, 0.35, 0.4)
+    o.edge = S.block(frame, "OVERLAY", 1, 0.9, 0.6, 0.5)
+    o.edge:SetWidth(1)
     Q.overlays[host] = o
     host:HookScript("OnSizeChanged", function() if Q.shown() then pcall(place, o) end end)
     for _, over in ipairs({ bar, bar.ExhaustionTick }) do
-        over:HookScript("OnEnter", function() pcall(tooltip) if Q.shown() then pcall(place, o) end end)
-        over:HookScript("OnLeave", function() if Q.shown() then pcall(place, o) end end)
+        over:HookScript("OnEnter", function() pcall(tooltip) end)
     end
 end
 -- The game's own bar sits in either of two holders; ElvUI brings its own.
@@ -104,9 +98,9 @@ local function bars()
     local index = type(StatusTrackingBarInfo) == "table" and StatusTrackingBarInfo.BarsEnum.Experience
     for _, holder in ipairs({ MainStatusTrackingBarContainer or false, SecondaryStatusTrackingBarContainer or false }) do
         local bar = holder and index and holder.bars and holder.bars[index]
-        if bar then pcall(attach, bar.StatusBar, bar, bar.OverlayFrame and bar.OverlayFrame.Text) end
+        if bar then pcall(attach, bar.StatusBar, bar) end
     end
-    if ElvUI_ExperienceBar then pcall(attach, ElvUI_ExperienceBar, ElvUI_ExperienceBar, ElvUI_ExperienceBar.text) end
+    if ElvUI_ExperienceBar then pcall(attach, ElvUI_ExperienceBar, ElvUI_ExperienceBar) end
 end
 
 function Q.refresh()
