@@ -1,7 +1,7 @@
 -- SavedVariables initialization, build history and bounded record retention.
 local ADDON, ns = ...
 
-ns.VERSION = "0.56.1"
+ns.VERSION = "0.57.0"
 ns.MAX_EVENTS = 20000
 ns.MAX_SNAPSHOTS = 600
 

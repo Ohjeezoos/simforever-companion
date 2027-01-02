@@ -145,7 +145,7 @@ button.scripts.OnClick()
 assert(window.rows[1].name.text:find("Fixture helm", 1, true))
 assert(window.rows[6].source.text:find("do not know", 1, true) and window.rows[6].have.text == "Needed")
 assert(window.rows[1].check.shown and window.rows[1].have.text == "Wearing it" and not window.rows[6].check.shown, "check marks")
-assert(window.progress.text == "3 of 6 items owned" and window.needed.text == "Still needed (3)")
+assert(window.progress.text == "3 of 6 items owned" and window.needed.label.text == "Still needed (3)")
 window.needed.scripts.OnClick()
 assert(window.rows[3]:IsShown() and not window.rows[4]:IsShown(), "only the needed items")
 for i = 1, 3 do assert(not window.rows[i].check.shown, "an owned item among the needed") end
@@ -158,7 +158,7 @@ ReloadUI = oldReload
 assert(reloads == 1, "the button must load new builds")
 local opened = 0
 reload.achievementUI = { toggle = function() opened = opened + 1 end }
-window.achievements.scripts.OnClick()
+window.tabs.achievements.scripts.OnClick()
 assert(opened == 1 and not window:IsShown(), "achievements must open from the window")
 SlashCmdList.SIMFOREVER_BUILDS()
 SlashCmdList.SIMFOREVER_BUILDS()

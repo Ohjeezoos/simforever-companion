@@ -1,3 +1,7 @@
+# 0.71.0
+
+- Includes addon 0.57.0: windows, settings and menu in the game's own look.
+
 # 0.70.1
 
 - Includes addon 0.56.1: a softer gold on the experience bar, without text.

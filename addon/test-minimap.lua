@@ -71,7 +71,7 @@ assert(window and window:IsShown(), "left click did not open saved builds")
 button.scripts.OnClick(button, "LeftButton")
 assert(not window:IsShown(), "left click did not close saved builds")
 button.scripts.OnClick(button, "LeftButton")
-assert(close and close.parent == window)
+assert(close and close.parent == window and window.close == close)
 close.scripts.OnClick()
 assert(not window:IsShown(), "window close button did not close it")
 -- Cursor positions are physical pixels; the minimap uses scaled UI coordinates.
@@ -90,41 +90,29 @@ assert(loadfile(root .. "SimforeverProbe/Minimap.lua"))("SimforeverProbe", reloa
 assert(math.abs(reload.minimap.button.point[4] - position[4]) < 0.001 and
     math.abs(reload.minimap.button.point[5] - position[5]) < 0.001, "saved angle was not restored")
 assert(SimforeverProbeSettings.killShots.enabled, "minimap preferences replaced other settings")
--- With no client menu API, every choice remains a normal clickable button.
+-- The menu is the addon's own, laid out as the game menu.
 button.scripts.OnClick(button, "RightButton")
 assert(launcher.menu and launcher.menu:IsShown())
-assert(launcher.menuRows[1].label.text == "Saved builds" and launcher.menuRows[2].label.text == "Achievements")
+local texts = {}
+for i, row in ipairs(launcher.menuRows) do texts[i] = row.text end
+assert(table.concat(texts, ",") == "Saved builds,Achievements,Settings,Refresh UI,Close")
 launcher.menuRows[1].scripts.OnClick()
 assert(window:IsShown() and not launcher.menu:IsShown())
-local settingsOpened = 0
+local settingsOpened, reloaded = 0, 0
 ns.settings = { open = function() settingsOpened = settingsOpened + 1 end }
-launcher.openMenu()
-assert(#launcher.menuRows == 3 and launcher.menuRows[3].label.text == "Settings")
-launcher.menuRows[3].scripts.OnClick()
+ns.builds.reload = function() reloaded = reloaded + 1 end
+launcher.openMenu(); launcher.menuRows[3].scripts.OnClick()
 assert(settingsOpened == 1, "settings menu entry is missing")
+launcher.openMenu(); launcher.menuRows[4].scripts.OnClick()
+assert(reloaded == 1, "refresh menu entry is missing")
+launcher.openMenu(); launcher.menuRows[5].scripts.OnClick()
+assert(not launcher.menu:IsShown() and settingsOpened == 1 and reloaded == 1, "close must only close")
+launcher.openMenu(); launcher.openMenu()
+assert(not launcher.menu:IsShown(), "a second right click closes the menu")
 launcher.setHidden(true)
 assert(launcher.hidden() and not button:IsShown())
 launcher.setHidden(false)
 assert(not launcher.hidden() and button:IsShown(), "button could not be restored")
--- Broken menu implementations must also fall back without escaping an error.
-MenuUtil = { CreateContextMenu = function() error("unsupported menu") end }
-EasyMenu = function() error("unsupported dropdown") end
-launcher.openMenu()
-assert(launcher.menu:IsShown())
-launcher.menuRows[#launcher.menuRows].scripts.OnClick()
-MenuUtil.CreateContextMenu = function(_, build) build(nil, {}) end
-launcher.openMenu()
-assert(launcher.menu:IsShown(), "missing menu description API did not fall back")
-launcher.menuRows[#launcher.menuRows].scripts.OnClick()
-local modern
-MenuUtil.CreateContextMenu = function(_, build) modern = {}; build(nil, { CreateButton = function(_, text) modern[#modern + 1] = text end }) end
-launcher.openMenu()
-assert(modern[1] == "Saved builds")
-MenuUtil = nil
-local legacy
-EasyMenu = function(items) legacy = items end
-launcher.openMenu()
-assert(legacy[1].text == "Saved builds")
 -- Missing or refused APIs never abort addon loading or a drag callback.
 GetCursorPosition = nil
 button.scripts.OnDragStart(); button.scripts.OnUpdate(); button.scripts.OnDragStop()

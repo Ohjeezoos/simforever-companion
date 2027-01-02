@@ -1,4 +1,4 @@
--- A small minimap launcher with no library or client menu dependency.
+-- A small minimap launcher with no library dependency.
 local ADDON, ns = ...
 local M = {}
 ns.minimap = M
@@ -52,57 +52,64 @@ local function drag()
     M.position()
 end
 local function toggleBuilds() if ns.builds then run(ns.builds.toggle) end end
+-- The menu is laid out as the game's own: groups of red buttons under a plate.
 local function entries()
     return {
         { text = "Saved builds", func = toggleBuilds },
         { text = "Achievements", func = function() if ns.achievementUI then run(ns.achievementUI.toggle) end end },
         { text = "Settings", func = function() if ns.settings then run(ns.settings.open) end end },
+        { text = "Refresh UI", gap = true, func = function() if ns.builds then run(ns.builds.reload) end end },
+        { text = "Close", gap = true },
     }
 end
-local function fallbackMenu(items)
-    if not M.menu then
-        M.menu = run(CreateFrame, "Frame", nil, UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        call(M.menu, "SetSize", 226, 28 * #items + 24)
-        call(M.menu, "SetFrameStrata", "DIALOG")
-        if ns.style then ns.style.panel(M.menu) end
-        M.menuRows = {}
+local WIDTH, LEFT, TOP, ROW, GAP = 260, 30, 48, 36, 16
+local function build()
+    local S = ns.style
+    if not S then return end
+    local border = S.template("DialogBorderTemplate")
+    local f = run(CreateFrame, "Frame", "SimforeverMenu", UIParent, not border and BackdropTemplateMixin and "BackdropTemplate" or nil)
+    if not f then return end
+    M.menu, M.menuRows = f, {}
+    call(f, "Hide")
+    call(f, "SetFrameStrata", "DIALOG")
+    call(f, "SetClampedToScreen", true)
+    call(f, "EnableMouse", true)
+    if border then
+        f.border = run(CreateFrame, "Frame", nil, f, "DialogBorderTemplate")
+    else S.panel(f) end
+    local header = S.template("DialogHeaderTemplate") and run(CreateFrame, "Frame", nil, f, "DialogHeaderTemplate")
+    if header then call(header, "Setup", "Simforever")
+    else
+        local title = S.label(f, 10, -18, WIDTH - 20, "GameFontNormalLarge")
+        call(title, "SetJustifyH", "CENTER"); call(title, "SetText", "Simforever")
     end
-    if not M.menu then return end
-    call(M.menu, "ClearAllPoints")
-    call(M.menu, "SetPoint", "TOPRIGHT", M.button, "BOTTOMLEFT")
-    call(M.menu, "SetClampedToScreen", true)
-    for i, entry in ipairs(items) do
-        local row = M.menuRows[i] or run(CreateFrame, "Button", nil, M.menu)
+    local big = S.template("MainMenuFrameButtonTemplate")
+    local y = TOP
+    for i, entry in ipairs(entries()) do
+        if entry.gap then y = y + GAP end
+        local row = run(CreateFrame, "Button", nil, f, big and "MainMenuFrameButtonTemplate" or "UIPanelButtonTemplate")
         M.menuRows[i] = row
-        call(row, "SetSize", 206, 26)
-        call(row, "SetPoint", "TOPLEFT", 10, -12 - (i - 1) * 28)
-        if ns.style and row and not row.label then
-            row.label = ns.style.label(row, 10, -5, 186, "GameFontHighlight")
-            call(row, "SetHighlightTexture", "Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-        end
-        call(row and row.label or row, "SetText", entry.text)
-        call(row, "SetScript", "OnClick", function() call(M.menu, "Hide"); run(entry.func) end)
+        call(row, "SetSize", 200, big and ROW or ROW - 8)
+        call(row, "SetPoint", "TOPLEFT", LEFT, -y)
+        call(row, "SetText", entry.text)
+        call(row, "SetScript", "OnClick", function()
+            S.sound("IG_MAINMENU_OPTION"); call(f, "Hide"); run(entry.func)
+        end)
+        y = y + ROW
     end
-    call(M.menu, "Show")
+    call(f, "SetSize", WIDTH, y + 34)
+    if type(UISpecialFrames) == "table" then UISpecialFrames[#UISpecialFrames + 1] = "SimforeverMenu" end
 end
 function M.openMenu()
     call(GameTooltip, "Hide")
     if call(M.menu, "IsShown") then call(M.menu, "Hide"); return end
-    local items = entries()
-    local combat = run(InCombatLockdown)
-    if not combat and type(MenuUtil) == "table" and type(MenuUtil.CreateContextMenu) == "function" then
-        local ok = pcall(MenuUtil.CreateContextMenu, M.button, function(_, root)
-            -- Let the protected menu call detect an unsupported description API.
-            for _, entry in ipairs(items) do root:CreateButton(entry.text, entry.func) end
-        end)
-        if ok then return end
-    end
-    if not combat and type(EasyMenu) == "function" then
-        M.dropdown = M.dropdown or run(CreateFrame, "Frame", nil, UIParent, "UIDropDownMenuTemplate")
-        for _, entry in ipairs(items) do entry.notCheckable = true end
-        if M.dropdown and pcall(EasyMenu, items, M.dropdown, M.button, 0, 0, "MENU") then return end
-    end
-    fallbackMenu(items)
+    if not M.menu then build() end
+    if not M.menu then return end
+    call(M.menu, "ClearAllPoints")
+    call(M.menu, "SetPoint", "TOPRIGHT", M.button, "BOTTOMLEFT")
+    ns.style.sound("IG_MAINMENU_OPEN")
+    call(M.menu, "Show")
+    call(M.menu, "Raise")
 end
 function M.initialize()
     if not Minimap then return end

@@ -1,7 +1,7 @@
 local root = ... or ""
 local client = assert(loadfile(root .. "test-frames.lua"))()
-local function setup(saved, api, combat)
-    local env = client()
+local function setup(saved, api, combat, plain)
+    local env = client(plain)
     env.combat = combat == true
     env.SimforeverProbeSettings = saved or false
     env.Settings = api or false
@@ -60,16 +60,24 @@ for _, cmd in ipairs({ "settings", "config" }) do
     f:Hide(); env.SlashCmdList.SIMFOREVER(cmd); assert(f:IsShown(), cmd)
 end
 f:Hide(); ns.builds.toggle()
-assert(env.SimforeverBuildsWindow.settings)
-env.SimforeverBuildsWindow.settings.scripts.OnClick()
-assert(f:IsShown() and not ns.minimap.visibility, "saved builds settings entry")
+local builds = env.SimforeverBuildsWindow
+-- The pages take each other's place, wherever the window was dragged to.
+builds.left, builds.top = 120, 700
+builds.tabs.settings.scripts.OnClick()
+assert(f:IsShown() and not builds:IsShown(), "saved builds settings tab")
+assert(#f.points == 1 and f.points[1][4] == 120 and f.points[1][5] == 700, "settings must open where builds was")
+assert(f.tabs.settings.on:IsShown() and not f.tabs.builds.on:IsShown() and builds.tabs.builds.on:IsShown())
+f.tabs.settings.scripts.OnClick()
+assert(f:IsShown(), "the open page's own tab keeps it open")
+f.tabs.builds.scripts.OnClick()
+assert(builds:IsShown() and not f:IsShown(), "settings builds tab")
 ns.ACHIEVEMENTS = {}
 ns.achievements = { scan = function() end, points = function() return 0 end, store = function() return { done = {} } end }
 ns.achievementUI.toggle()
 f:Hide(); ns.achievementUI.frame.settings.scripts.OnClick()
 assert(f:IsShown(), "achievement settings entry")
 f:Hide(); ns.minimap.openMenu()
-assert(#ns.minimap.menuRows == 3)
+assert(#ns.minimap.menuRows == 5 and env.SimforeverMenu:IsShown())
 ns.minimap.menuRows[3].scripts.OnClick()
 assert(f:IsShown(), "minimap settings entry")
 f.export.scripts.OnClick()
@@ -114,4 +122,13 @@ safe.settings.open()
 assert(not safe.settings.frame)
 missing.CreateFrame = function() return {} end
 safe.settings.open(); safe.settings.refresh()
-print("ok: settings state, opt-in borders, slash parity, every entry point, optional APIs, combat, hidden minimap and unavailable frames")
+-- A client without the game's newer frames and art keeps a working plain look.
+local old, before = setup(nil, nil, nil, true)
+old.settings.open(); old.builds.toggle(); old.minimap.openMenu()
+assert(before.SimforeverBuildsWindow:IsShown() and before.SimforeverBuildsWindow.title.text == "Saved builds")
+before.SimforeverBuildsWindow.tabs.settings.scripts.OnClick()
+assert(old.settings.frame:IsShown() and old.settings.frame.title.text == "Simforever settings")
+old.settings.checks.borders.scripts.OnClick()
+assert(old.settings.checks.borders.checked and old.minimap.menu:IsShown())
+old.settings.frame.close.scripts.OnClick(); assert(not old.settings.frame:IsShown())
+print("ok: settings state, page tabs, plain clients, opt-in borders, slash parity, every entry point, optional APIs, combat, hidden minimap and unavailable frames")

@@ -1,5 +1,6 @@
 -- Synthetic frames only. Also used by the offline preview.
-local function client()
+-- "plain" is a client with none of the game's newer templates or art.
+local function client(plain)
     local env = setmetatable({}, { __index = _G })
     env._G = env
     env.frames, env.messages, env.events, env.timers = {}, {}, {}, {}
@@ -8,8 +9,16 @@ local function client()
     env.SimforeverProbeSettings, env.SimforeverBuildBank = false, false
     env.WorldMapFrame, env.hooksecurefunc, env.GameTooltip = false, false, false
     env.combat, env.reloads = false, 0
+    local modern = {}
+    for _, name in ipairs({ "PortraitFrameTemplate", "DialogBorderTemplate", "DialogHeaderTemplate",
+        "MainMenuFrameButtonTemplate", "MinimalCheckboxTemplate", "ScrollFrameTemplate" }) do modern[name] = true end
+    if not plain then
+        env.C_XMLUtil = { GetTemplateInfo = function(name) return modern[name] and {} or nil end }
+        env.C_Texture = { GetAtlasInfo = function(name) return { name = name } end }
+    end
     local function widget(kind, name, parent, template, layer)
         assert(not template or not template:find("Secure"), "protected template")
+        assert(not plain or not modern[template], "a template this client does not have")
         local w = { kind = kind, frameName = name, parent = parent, template = template,
             layer = layer, children = {}, scripts = {}, points = {}, shown = true }
         env.frames[#env.frames + 1] = w
@@ -26,6 +35,9 @@ local function client()
         function w:SetAllPoints(to) self.allPoints = to or self.parent end
         function w:SetText(value) self.text = tostring(value) end
         function w:SetTexture(value) self.texture = value end
+        function w:SetAtlas(value) assert(not plain, "no such art"); self.atlas = value end
+        function w:GetLeft() return self.left end
+        function w:GetTop() return self.top end
         function w:SetTexCoord(...) self.texCoord = { ... } end
         function w:SetColorTexture(...) self.color = { ... } end
         function w:SetTextColor(...) self.textColor = { ... } end
@@ -80,7 +92,7 @@ local function client()
         function w:GetFrameLevel() return 1 end
         for _, name in ipairs({ "SetFrameStrata", "SetFrameLevel", "SetClampedToScreen", "SetMovable",
             "EnableMouse", "RegisterForDrag", "RegisterForClicks", "StartMoving", "StopMovingOrSizing",
-            "SetMask", "SetToplevel", "SetPushedTexture", "SetNormalTexture",
+            "SetMask", "SetToplevel", "Raise", "SetPushedTexture", "SetNormalTexture",
             "SetMultiLine", "SetAutoFocus", "HighlightText", "SetFocus", "SetShadowOffset",
             "LockHighlight", "UnlockHighlight", "SetStatusBarTexture", "SetStatusBarColor", "SetBlendMode" }) do w[name] = function() end end
         if template == "UIPanelScrollFrameTemplate" then
@@ -88,6 +100,25 @@ local function client()
             w.ScrollBar:SetSize(12, 100)
             w.ScrollBar:SetPoint("TOPLEFT", w, "TOPRIGHT", 4, -16)
         end
+        if template == "ScrollFrameTemplate" then
+            w.ScrollBar = widget("Slider", nil, w)
+            w.ScrollBar:SetSize(8, 100)
+            w.ScrollBar:SetPoint("TOPLEFT", w, "TOPRIGHT", 6, 0)
+        elseif template == "PortraitFrameTemplate" then
+            w.TitleContainer = widget("Frame", nil, w)
+            w.TitleContainer:SetPoint("TOPLEFT", 58, -1)
+            w.TitleContainer:SetPoint("BOTTOMRIGHT", w, "TOPRIGHT", -24, -21)
+            w.TitleContainer.TitleText = w.TitleContainer:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            w.TitleContainer.TitleText:SetAllPoints()
+            w.TitleContainer.TitleText:SetJustifyH("CENTER")
+            w.PortraitContainer = widget("Frame", nil, w)
+            w.PortraitContainer.portrait = w.PortraitContainer:CreateTexture(nil, "OVERLAY")
+            w.CloseButton = widget("Button", nil, w, "UIPanelCloseButton")
+            w.CloseButton:SetPoint("TOPRIGHT", 0, 3)
+        elseif template == "DialogHeaderTemplate" then
+            w:SetPoint("TOP", 0, 11)
+            function w:Setup(value) self.text = value end
+        elseif template == "DialogBorderTemplate" then w:SetAllPoints() end
         return w
     end
     env.CreateFrame = widget
