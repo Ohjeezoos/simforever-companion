@@ -58,7 +58,7 @@ local function entries()
         { text = "Saved builds", func = toggleBuilds },
         { text = "Achievements", func = function() if ns.achievementUI then run(ns.achievementUI.toggle) end end },
         { text = "Settings", func = function() if ns.settings then run(ns.settings.open) end end },
-        { text = "Refresh UI", gap = true, func = function() if ns.builds then run(ns.builds.reload) end end },
+        { text = "Refresh UI & Builds", gap = true, func = function() if ns.builds then run(ns.builds.reload) end end },
         { text = "Close", gap = true },
     }
 end
@@ -117,8 +117,6 @@ function M.initialize()
     M.button = run(CreateFrame, "Button", "SimforeverProbeMinimapButton", Minimap)
     if not M.button then return end
     local button = M.button
-    -- The usual minimap button layout: the tracking border's ring sits in the top-left of its
-    -- texture, so the border is anchored at the button's top-left and the icon placed inside the ring.
     call(button, "SetSize", 31, 31)
     call(button, "SetFrameStrata", "MEDIUM")
     call(button, "SetFrameLevel", 8)
@@ -126,21 +124,11 @@ function M.initialize()
     call(button, "RegisterForClicks", "LeftButtonUp", "RightButtonUp")
     call(button, "RegisterForDrag", "LeftButton")
     local icon = call(button, "CreateTexture", nil, "ARTWORK")
-    call(icon, "SetSize", 18, 18)
-    call(icon, "SetPoint", "TOPLEFT", 7, -6)
-    -- The site's own mark, shipped beside the code (Icon.tga).
+    -- The site's own mark, shipped beside the code (Icon.tga). It is round and
+    -- has its own gold ring, so it takes the place of the game's border.
+    call(icon, "SetSize", 30, 30)
+    call(icon, "SetPoint", "CENTER")
     call(icon, "SetTexture", "Interface\\AddOns\\SimforeverProbe\\Icon")
-    call(icon, "SetTexCoord", 0.1, 0.9, 0.1, 0.9)
-    -- A round mask where the client has one, so the square icon's corners stay inside the ring.
-    call(icon, "SetMask", "Interface\\CharacterFrame\\TempPortraitAlphaMask")
-    local border = call(button, "CreateTexture", nil, "OVERLAY")
-    call(border, "SetSize", 53, 53)
-    call(border, "SetPoint", "TOPLEFT")
-    call(border, "SetTexture", "Interface\\Minimap\\MiniMap-TrackingBorder")
-    local background = call(button, "CreateTexture", nil, "BACKGROUND")
-    call(background, "SetSize", 20, 20)
-    call(background, "SetPoint", "TOPLEFT", 7, -5)
-    call(background, "SetTexture", "Interface\\Minimap\\UI-Minimap-Background")
     call(button, "SetHighlightTexture", "Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
     call(button, "SetScript", "OnClick", function(_, mouse)
         if M.dragged then M.dragged = false; return end

@@ -1,3 +1,7 @@
+# 0.71.1
+
+- Includes addon 0.57.1: a sharp logo on the minimap button and tidier windows.
+
 # 0.71.0
 
 - Includes addon 0.57.0: windows, settings and menu in the game's own look.

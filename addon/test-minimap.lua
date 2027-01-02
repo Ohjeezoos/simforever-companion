@@ -48,11 +48,8 @@ assert(loadfile(root .. "SimforeverProbe/Minimap.lua"))("SimforeverProbe", ns)
 local launcher = ns.minimap
 local button = assert(launcher.button, "minimap launcher was not created")
 assert(button.width == 31 and button.height == 31 and button.parent == Minimap)
-assert(button.textures[1].width == 18 and button.textures[1].height == 18)
-assert(button.textures[1].point[1] == "TOPLEFT" and button.textures[2].point[1] == "TOPLEFT")
-assert(button.textures[2].width == 53 and button.textures[3].texture == "Interface\\Minimap\\UI-Minimap-Background")
+assert(#button.textures == 1 and button.textures[1].width == 30 and button.textures[1].point[1] == "CENTER")
 assert(button.textures[1].texture == "Interface\\AddOns\\SimforeverProbe\\Icon")
-assert(button.textures[2].texture == "Interface\\Minimap\\MiniMap-TrackingBorder")
 launcher.initialize()
 local count = 0
 for _, frame in ipairs(frames) do if frame.name == "SimforeverProbeMinimapButton" then count = count + 1 end end
@@ -95,7 +92,7 @@ button.scripts.OnClick(button, "RightButton")
 assert(launcher.menu and launcher.menu:IsShown())
 local texts = {}
 for i, row in ipairs(launcher.menuRows) do texts[i] = row.text end
-assert(table.concat(texts, ",") == "Saved builds,Achievements,Settings,Refresh UI,Close")
+assert(table.concat(texts, ",") == "Saved builds,Achievements,Settings,Refresh UI & Builds,Close")
 launcher.menuRows[1].scripts.OnClick()
 assert(window:IsShown() and not launcher.menu:IsShown())
 local settingsOpened, reloaded = 0, 0

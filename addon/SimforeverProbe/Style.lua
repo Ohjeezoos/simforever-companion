@@ -121,7 +121,8 @@ end
 local pages = {
     { key = "builds", text = "Saved builds", icon = "Interface\\Icons\\INV_Misc_Book_09",
       open = function() if ns.builds then ns.builds.toggle() end end },
-    { key = "achievements", text = "Achievements", icon = "Interface\\Icons\\INV_Misc_Head_Dragon_01",
+    { key = "achievements", text = "Achievements", icon = "Interface\\AchievementFrame\\UI-Achievement-Shields-NoPoints",
+      coords = { 0, 0.5, 0, 0.5 }, size = 46,
       open = function()
           local ui = ns.achievementUI
           if ui and not (ui.frame and ui.frame:IsShown()) then ui.toggle() end
@@ -160,10 +161,11 @@ local function sideTabs(f, key)
         call(b, "SetPoint", "TOPLEFT", f, "TOPRIGHT", 0, -60 - (i - 1) * 62)
         S.fill(S.art(b, "BACKGROUND", "common-sidetab", 0.055, 0.045, 0.035, 0.98))
         local icon = call(b, "CreateTexture", nil, "ARTWORK")
-        call(icon, "SetSize", 40, 40)
+        call(icon, "SetSize", page.size or 40, page.size or 40)
         call(icon, "SetPoint", "CENTER", -4, 0)
         call(icon, "SetTexture", page.icon)
-        call(icon, "SetTexCoord", 0.07, 0.93, 0.07, 0.93)
+        local c = page.coords or { 0.07, 0.93, 0.07, 0.93 }
+        call(icon, "SetTexCoord", c[1], c[2], c[3], c[4])
         b.on = S.fill(S.art(b, "OVERLAY", "common-sidetab-selected", 1, 0.82, 0, 0.2))
         call(b.on, "SetShown", page.key == key)
         S.fill(S.art(b, "HIGHLIGHT", "common-sidetab-hover", 1, 1, 1, 0.12))
@@ -196,7 +198,11 @@ function S.window(name, title, width, height, key)
         f.title = S.run(function() return f.TitleContainer.TitleText end)
         local portrait = S.run(function() return f.PortraitContainer.portrait end)
         call(portrait, "SetTexture", "Interface\\AddOns\\SimforeverProbe\\Icon")
-        call(portrait, "SetTexCoord", 0.06, 0.94, 0.06, 0.94)
+        -- The middle of the ring in the bronze corner, and a little under its rim.
+        call(portrait, "ClearAllPoints")
+        call(portrait, "SetPoint", "CENTER", f, "TOPLEFT", 25, -22)
+        call(portrait, "SetSize", 48, 48)
+        call(S.run(function() return f.PortraitContainer.CircleMask end), "SetAllPoints", portrait)
         S.fill(S.art(f, "BORDER", "Legacy-Rewards-Tracker-background"), 3, -21, -3, 3)
         f.close = S.run(function() return f.CloseButton end)
     else

@@ -295,19 +295,17 @@ function B.refresh()
     window.done:Hide()
     window.heading:SetText(ready and text(build.name) or "")
     window.summary:SetText("")
-    window.note:SetText("")
     window.progress:SetText("")
     if not ready then fit(window.body, 0) return end
     local rows, owned, bankKnown, live = B.rows(build)
     window.heading:SetTextColor(classColor(build.class))
     window.summary:SetText(("Level %s %s"):format(tostring(number(build.level) or "?"), className(build.class)))
-    window.progress:SetText(live and ("%d of %d items owned"):format(owned, #rows) or "")
+    window.progress:SetText(live and ("%d of %d items owned"):format(owned, #rows) or "Shown again after combat")
     local share = live and #rows > 0 and owned / #rows or 0
     window.fill:SetWidth(math.max(1, ROW_W * share))
     window.fill:SetShown(share > 0)
-    window.note:SetText(not live and "Your items cannot be read right now. Try again outside combat."
-        or bankKnown and "Bank items are from your last visit to the bank."
-        or "Open your bank once to count the items in it.")
+    window.bankNote = bankKnown and "Bank items are from your last visit to the bank."
+        or "Open your bank once to count the items in it."
     window.all.label:SetText("All items")
     window.needed.label:SetText(("Still needed (%d)"):format(#rows - owned))
     S.pick(window.all, not B.onlyNeeded)
@@ -345,14 +343,14 @@ function B.reload()
     S.run(type(ReloadUI) == "function" and ReloadUI or type(C_UI) == "table" and C_UI.Reload)
 end
 
-local LEFT, TOP, HEIGHT = 274, -144, 640
+local LEFT, TOP, HEIGHT = 274, -124, 640
 local function build()
     window = S.window("SimforeverBuildsWindow", "Saved builds", 840, HEIGHT, "builds")
     if not window then return end
     window.buttons, window.rows, window.parts = {}, {}, {}
     window.count = S.plate(window, 18, -62, LIST_W + 12)
     window.list = scroll(window, 24, -100, LIST_W, HEIGHT - 154, 48)
-    window.reload = S.button(window, "Refresh UI", LIST_W, -(840 - 24 - LIST_W), -(HEIGHT - 40), B.reload)
+    window.reload = S.button(window, "Refresh UI & Builds", LIST_W, -(840 - 24 - LIST_W), -(HEIGHT - 40), B.reload)
     window.heading = label(window, LEFT, -34, 340, "GameFontNormalLarge")
     window.heading:SetHeight(20)
     window.summary = label(window, LEFT + ROW_W - 178, -36, 178, "GameFontHighlight")
@@ -365,14 +363,22 @@ local function build()
     window.fill = S.art(bar, "BORDER", "Legacy-Progressbar-Fill", 0.24, 0.41, 0.32, 1)
     window.fill:SetPoint("TOPLEFT")
     window.fill:SetPoint("BOTTOMLEFT")
-    S.fill(S.art(bar, "ARTWORK", "Legacy-Progressbar-Frame"), -8, 7, 8, -7)
+    S.fill(S.art(bar, "ARTWORK", "Legacy-Progressbar-Frame"), -8, 6, 8, -8)
     window.progress = label(bar, 0, 0, ROW_W, "GameFontHighlightSmall")
     window.progress:SetHeight(14)
     window.progress:SetJustifyH("CENTER")
-    window.note = label(window, LEFT + 256, -116, ROW_W - 256, "GameFontHighlightSmall")
-    window.note:SetJustifyH("RIGHT")
-    window.note:SetTextColor(0.78, 0.75, 0.69)
-    local inset = S.inset(window, LEFT - 10, TOP, ROW_W + 36, HEIGHT - 158)
+    S.call(window.progress, "SetJustifyV", "MIDDLE")
+    S.call(window.progress, "ClearAllPoints")
+    window.progress:SetPoint("CENTER", bar, "CENTER", 0, 1.5)
+    -- Where the count comes from, for who wants to know.
+    bar:EnableMouse(true)
+    bar:SetScript("OnEnter", function()
+        S.call(GameTooltip, "SetOwner", bar, "ANCHOR_BOTTOM", 0, -4)
+        S.call(GameTooltip, "SetText", window.bankNote, 1, 1, 1)
+        S.call(GameTooltip, "Show")
+    end)
+    bar:SetScript("OnLeave", function() S.call(GameTooltip, "Hide") end)
+    local inset = S.inset(window, LEFT - 10, TOP, ROW_W + 36, HEIGHT + TOP - 14)
     window.all = S.tab(inset, 10, -2, 100, function() B.onlyNeeded = false; B.refresh() end)
     window.needed = S.tab(inset, 114, -2, 124, function() B.onlyNeeded = true; B.refresh() end)
     for _, part in ipairs({ bar, window.all, window.needed }) do window.parts[#window.parts + 1] = part end
@@ -388,8 +394,8 @@ local function build()
     window.emptyText:SetHeight(100)
     window.emptyText:SetJustifyH("CENTER")
     window.emptyText:SetTextColor(0.8, 0.77, 0.7)
-    window.emptyText:SetText("Sign in at simforever.ohjeez.eu and save a build in the build planner.\n\nKeep the Simforever companion open, then press Refresh UI to see your builds here.")
-    window.body = scroll(window, LEFT, TOP - 8, ROW_W, HEIGHT - 174, ROW_H)
+    window.emptyText:SetText("Sign in at simforever.ohjeez.eu and save a build in the build planner.\n\nKeep the Simforever companion open, then press Refresh UI & Builds to see your builds here.")
+    window.body = scroll(window, LEFT, TOP - 8, ROW_W, HEIGHT + TOP - 30, ROW_H)
 end
 
 function B.toggle()

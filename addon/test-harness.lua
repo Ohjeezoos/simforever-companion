@@ -1321,7 +1321,7 @@ do
         if type(said) == "string" and o:IsShown() then
             assert(not said:find("You own every item", 1, true), "an empty list says every item is owned")
             empty = empty or said:find("No saved builds yet", 1, true)
-            refresh = refresh or said == "Refresh UI"
+            refresh = refresh or said == "Refresh UI & Builds"
         end
     end
     assert(empty and refresh, "the empty builds window does not say what to do")

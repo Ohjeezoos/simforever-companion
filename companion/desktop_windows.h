@@ -732,7 +732,7 @@ static LRESULT CALLBACK desktop_proc(HWND window, UINT message, WPARAM wp, LPARA
         char now[sizeof(d->builds_status)];
         if (!wp) strcpy(now, "Saved builds could not sync. Trying again by itself.");
         else if (!lp) strcpy(now, "No builds in your account yet. Open the build planner, sign in with Discord and save one.");
-        else snprintf(now, sizeof(now), "%d saved build%s in the addon. Press Refresh UI in the addon to see changes.", (int)lp, lp == 1 ? "" : "s");
+        else snprintf(now, sizeof(now), "%d saved build%s in the addon. Press Refresh UI & Builds in the addon to see changes.", (int)lp, lp == 1 ? "" : "s");
         if (!strcmp(now, d->builds_status)) return 0;
         strcpy(d->builds_status, now);
         desktop_render(d); return 0;
